@@ -1,4 +1,4 @@
-import { existsSync, statSync, type Stats } from 'node:fs';
+import { existsSync, realpathSync, statSync, type Stats } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import type { GlobalProject } from '../global-config/global-config.js';
@@ -90,9 +90,13 @@ export function isConfiguredWorkspaceRoot(
   projects: readonly GlobalProject[],
 ): boolean {
   const canonicalCandidate = canonicalizePath(candidate);
-  return projects.some(
-    (project) => resolveLinkedCheckoutRoot(canonicalCandidate, project.root) === canonicalCandidate,
-  );
+  return projects.some((project) => {
+    const root = resolveLinkedCheckoutRoot(canonicalCandidate, project.root);
+    return (
+      root === canonicalCandidate ||
+      (project.scope !== undefined && join(root, project.scope) === canonicalCandidate)
+    );
+  });
 }
 
 export function findLinkedCheckoutProject(
@@ -114,4 +118,40 @@ export function findLinkedCheckoutProject(
     const mappedRoot = join(cwdCheckout.toplevel, relative(rootCheckout.toplevel, project.root));
     return pathIsInside(mappedRoot, cwd);
   });
+}
+
+/** At a repository root run all its scopes. Inside a package use the deepest matching scope. */
+export function selectedPackages(
+  cwd: string,
+  project: GlobalProject,
+  projects: readonly GlobalProject[],
+) {
+  const checkout = resolveLinkedCheckoutRoot(cwd, project.root);
+  const siblings = projects.filter((item) => item.root === project.root);
+  const packages = siblings.map((item) => ({
+    project: item,
+    root: join(checkout, item.scope ?? ''),
+  }));
+  const current = canonicalizePath(cwd);
+  const nested = selectDeepestRoot(
+    packages,
+    (item) => item.root !== checkout && pathIsInside(item.root, current),
+  );
+  return { checkout, packages: nested === undefined ? packages : [nested] };
+}
+
+export function scopeError({
+  project,
+  root,
+}: {
+  project: GlobalProject;
+  root: string;
+}): string | undefined {
+  if (project.scope === undefined) return undefined;
+  try {
+    if (realpathSync(root) === root && statSync(root).isDirectory()) return undefined;
+  } catch {
+    // A missing or inaccessible scope cannot be verified.
+  }
+  return 'Invalid scope. Expected an existing directory without symlinks: ' + root;
 }

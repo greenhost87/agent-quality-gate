@@ -29,7 +29,7 @@ async function publicRelationExists(client: SQL, relation: string): Promise<bool
         AND class.relkind = 'r'
     ) AS exists
   `;
-  return rows[0]?.exists ?? false;
+  return rows.at(0)?.exists ?? false;
 }
 
 async function resolveMigrationLedger(client: SQL): Promise<MigrationLedger> {

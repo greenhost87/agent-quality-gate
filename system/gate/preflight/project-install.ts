@@ -4,14 +4,16 @@ import { join } from 'node:path';
 
 import {
   packageJsonDependencySection,
-  readProjectPackageJson,
+  type ProjectPackageJson,
 } from '#system/presets/read-project-package-json.js';
 import { opaqueCheckResult, type CheckResult } from '../run/check-result.js';
 
 const REQUIRED_INSTALL_SECTIONS = ['dependencies', 'devDependencies'] as const;
 
-export async function missingInstalledProjectDependencies(projectRoot: string): Promise<string[]> {
-  const packageJson = await readProjectPackageJson(projectRoot);
+function missingInstalledProjectDependencies(
+  projectRoot: string,
+  packageJson: ProjectPackageJson | undefined,
+): string[] {
   const declared = new Set(
     REQUIRED_INSTALL_SECTIONS.flatMap((section) =>
       Object.keys(packageJsonDependencySection(packageJson, section) ?? {}),
@@ -27,15 +29,22 @@ export async function missingInstalledProjectDependencies(projectRoot: string): 
     .sort();
 }
 
-export async function verifyProjectDependenciesInstalled(
+export function verifyProjectDependenciesInstalled(
   projectRoot: string,
-): Promise<CheckResult | undefined> {
-  const missing = await missingInstalledProjectDependencies(projectRoot);
+  packageJson: ProjectPackageJson | undefined,
+): CheckResult | undefined {
+  const missing = missingInstalledProjectDependencies(projectRoot, packageJson);
   if (missing.length === 0) {
     return undefined;
   }
+  const command = [
+    ['package-lock.json', 'npm ci'],
+    ['pnpm-lock.yaml', 'pnpm install'],
+    ['bun.lock', 'bun install'],
+    ['bun.lockb', 'bun install'],
+  ].find(([lock]) => lock !== undefined && existsSync(join(projectRoot, lock)))?.[1];
   return opaqueCheckResult(
     1,
-    `verify: project dependencies are not installed\nmissing from node_modules: ${missing.join(', ')}\nrun \`bun install\` in ${projectRoot} before verify\n`,
+    `verify: project dependencies are not installed\nmissing from node_modules: ${missing.join(', ')}\ninstall them with your project's package manager in ${projectRoot}${command ? ' (' + command + ')' : ''} before verify\n`,
   );
 }

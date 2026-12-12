@@ -1,2 +1,4 @@
 const { env } = process;
-export { env };
+let assigned;
+({ env: assigned } = process);
+export { env, assigned };

@@ -1,8 +1,7 @@
 import { type ESTree } from '@oxlint/plugins';
-import * as v from 'valibot';
 
 import { astIndex } from './ast-index.ts';
-import { forEachAstChild, isLooseAstNode, UnknownArraySchema } from './ast-node-schema.ts';
+import { forEachAstChild, isAstChildList, isLooseAstNode } from './ast-node-schema.ts';
 
 export function isAstNode(value: unknown): value is ESTree.Node {
   return isLooseAstNode(value);
@@ -193,7 +192,7 @@ export function paramUnionType(param: ESTree.Node): ESTree.TSUnionType | null {
 
 export function nodeParams(node: ESTree.Node): readonly ESTree.Node[] | null {
   const params: unknown = Reflect.get(node, 'params');
-  if (!v.is(UnknownArraySchema, params)) {
+  if (!isAstChildList(params)) {
     return null;
   }
   const result: ESTree.Node[] = [];

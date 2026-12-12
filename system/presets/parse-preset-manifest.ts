@@ -18,6 +18,7 @@ const ManagedFileSchema = v.object({
   destination: NonEmptyString,
   source: NonEmptyString,
   contentHash: v.optional(Sha256HexSchema),
+  syntaxHash: v.optional(Sha256HexSchema),
   exampleOnly: v.optional(v.boolean()),
 });
 
@@ -51,6 +52,7 @@ const RuleSettingSchema: v.GenericSchema<OxlintRuleSetting> = v.union([
 
 const OverrideSchema = v.object({
   files: v.pipe(v.array(NonEmptyString), v.minLength(1)),
+  env: v.optional(v.record(v.string(), v.boolean())),
   rules: v.record(v.string(), RuleSettingSchema),
 });
 
@@ -85,7 +87,7 @@ export async function parsePresetManifest(path: string): Promise<PresetManifest>
   return v.parse(PresetManifestSchema, await file(path).json());
 }
 
-/** SHA-256 hex digest of file bytes (managed preset content identity). */
-export function contentHash(bytes: Uint8Array): string {
+/** SHA-256 hex digest of bytes or UTF-8 text. */
+export function contentHash(bytes: Uint8Array | string): string {
   return createHash('sha256').update(bytes).digest('hex');
 }

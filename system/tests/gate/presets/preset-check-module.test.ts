@@ -9,6 +9,7 @@ import {
   homeInstalledPresetRoot,
   homePresetsDirectory,
 } from '#system/config/agent-quality-gate-home.ts';
+import { stubVerifyTools } from '../run/verify-phases-helpers.ts';
 import { executeVerify } from '#system/gate/run/execute-verify.ts';
 import { streamResultFromVerifyResult } from '#system/gate/public-verify/verify-streams.ts';
 import { readFixture } from '#system/tests/support/fixture-files.ts';
@@ -62,7 +63,7 @@ describe('preset check module loading', () => {
     );
     await writeTextFile(join(presetRoot, 'check.ts'), 'export const unused = 1;\n');
 
-    const result = await executeVerify(presetRequest(project, presetName));
+    const result = await executeVerify(presetRequest(project, presetName), stubVerifyTools({}));
 
     expectFailedExecution(result);
     expect(streamResultFromVerifyResult(result).stderr).toContain(
@@ -98,7 +99,7 @@ describe('preset check module loading', () => {
       ].join('\n'),
     );
 
-    const result = await executeVerify(presetRequest(project, presetName));
+    const result = await executeVerify(presetRequest(project, presetName), stubVerifyTools({}));
 
     expectFailedExecution(result);
     expect(result.diagnostics.some((diagnostic) => diagnostic.ruleId === 'sample-check')).toBe(

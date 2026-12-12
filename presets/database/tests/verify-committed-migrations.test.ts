@@ -1,10 +1,9 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { pathExists, readTextFile, writeTextFile } from 'agent-quality-gate/shared/verify';
-import { runCapturedProcess } from 'agent-quality-gate/shared/verify';
+import { join } from 'node:path';
+import { readTextFile, writeTextFile, runCapturedProcess } from 'agent-quality-gate/shared/verify';
 
-import { afterEach, describe, expect, it } from 'bun:test';
+import { expect, test } from 'bun:test';
 
 import {
   captureCommittedMigrationDiff,
@@ -15,15 +14,7 @@ import {
   writeCommittedMigrationDiff,
 } from 'agent-quality-gate/internal/presets/_shared/database-preflight/verify-committed-migrations.ts';
 
-const tempDirectories: string[] = [];
-
-async function makeTempDirectory(prefix: string): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), prefix));
-  tempDirectories.push(directory);
-  return directory;
-}
-
-async function runGit(args: readonly string[], cwd: string): Promise<void> {
+async function runGit(args: readonly string[], cwd: string): Promise<string> {
   const result = await runCapturedProcess({ command: 'git', args, cwd });
   if (result.error !== undefined) {
     throw result.error;
@@ -31,24 +22,11 @@ async function runGit(args: readonly string[], cwd: string): Promise<void> {
   if (result.exitCode !== 0) {
     throw new Error(result.stderr || result.stdout);
   }
+  return result.stdout;
 }
 
-async function writeProjectFile(
-  root: string,
-  relativePath: string,
-  contents: string,
-): Promise<void> {
-  const fullPath = join(root, relativePath);
-  await mkdir(dirname(fullPath), { recursive: true });
-  await writeTextFile(fullPath, contents);
-}
-
-async function commitFiles(
-  root: string,
-  relativePaths: readonly string[],
-  message: string,
-): Promise<void> {
-  await runGit(['add', '--', ...relativePaths], root);
+async function commitMigrations(root: string): Promise<void> {
+  await runGit(['add', '--', 'migrations'], root);
   await runGit(
     [
       '-c',
@@ -60,169 +38,57 @@ async function commitFiles(
       'commit',
       '--quiet',
       '-m',
-      message,
+      'add migrations',
     ],
     root,
   );
 }
 
-async function initRepoWithMigration(
-  relativePath = 'migrations/001_initial.js',
-  contents = 'export const up = () => {};\n',
-): Promise<string> {
-  const root = await makeTempDirectory('aqg-committed-migrations-');
-  await runGit(['init', '--quiet', '-b', 'main'], root);
-  await writeProjectFile(root, relativePath, contents);
-  await commitFiles(root, [relativePath], 'add migration');
-  return root;
-}
-
-afterEach(async () => {
-  await Promise.all(
-    tempDirectories.splice(0).map(async (directory) => {
-      await rm(directory, { recursive: true, force: true });
-    }),
-  );
-});
-
-describe('committed migrations', () => {
-  it('skips directories that are not git work trees and repos without HEAD', async () => {
-    const missingGit = await makeTempDirectory('aqg-committed-migrations-nogit-');
-    await writeProjectFile(
-      missingGit,
-      'migrations/001_initial.js',
-      'export const up = () => {};\n',
-    );
-    expect(await verifyCommittedMigrations(missingGit)).toEqual({ ok: true, violations: [] });
-
-    const emptyRepo = await makeTempDirectory('aqg-committed-migrations-empty-');
-    await runGit(['init', '--quiet', '-b', 'main'], emptyRepo);
-    await writeProjectFile(emptyRepo, 'migrations/001_initial.js', 'export const up = () => {};\n');
-    expect(await verifyCommittedMigrations(emptyRepo)).toEqual({ ok: true, violations: [] });
-  });
-
-  it('allows committed migrations that still match HEAD', async () => {
-    const root = await initRepoWithMigration();
+test('protects committed migrations and saves their diff before restoring them', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'aqg-committed-migrations-'));
+  const original = 'export const up = () => {};\n';
+  const modified = 'migrations/001_initial.js';
+  const staged = 'migrations/002_staged.js';
+  const deleted = 'migrations/helpers/003_nested.js';
+  const paths = [modified, staged, deleted];
+  try {
+    for (const path of paths) await writeTextFile(join(root, path), original);
     expect(await verifyCommittedMigrations(root)).toEqual({ ok: true, violations: [] });
-  });
+    await runGit(['init', '--quiet', '--template=', '-b', 'main'], root);
+    expect(await verifyCommittedMigrations(root)).toEqual({ ok: true, violations: [] });
+    await commitMigrations(root);
 
-  it('rejects modified, staged, and deleted committed migration files', async () => {
-    const modified = await initRepoWithMigration();
-    await writeProjectFile(
-      modified,
-      'migrations/001_initial.js',
-      'export const up = () => { /* mutated */ };\n',
-    );
-    expect(await verifyCommittedMigrations(modified)).toEqual({
-      ok: true,
-      violations: [{ path: 'migrations/001_initial.js' }],
-    });
-
-    const staged = await initRepoWithMigration();
-    await writeProjectFile(
-      staged,
-      'migrations/001_initial.js',
-      'export const up = () => { /* staged */ };\n',
-    );
-    await runGit(['add', '--', 'migrations/001_initial.js'], staged);
-    expect(await verifyCommittedMigrations(staged)).toEqual({
-      ok: true,
-      violations: [{ path: 'migrations/001_initial.js' }],
-    });
-
-    const deleted = await initRepoWithMigration();
-    await rm(join(deleted, 'migrations', '001_initial.js'));
-    expect(await verifyCommittedMigrations(deleted)).toEqual({
-      ok: true,
-      violations: [{ path: 'migrations/001_initial.js' }],
-    });
-  });
-
-  it('allows new migrations and unrelated file changes', async () => {
-    const root = await initRepoWithMigration();
-    await writeProjectFile(root, 'migrations/002_new.js', 'export const up = () => {};\n');
-    await writeProjectFile(root, 'src/index.ts', 'export const value = 1;\n');
+    const added = 'migrations/004_new.js';
+    await writeTextFile(join(root, added), original);
+    await writeTextFile(join(root, 'src/index.ts'), 'export const value = 1;\n');
     expect(await verifyCommittedMigrations(root)).toEqual({ ok: true, violations: [] });
 
-    await runGit(['add', '--', 'migrations/002_new.js'], root);
-    expect(await verifyCommittedMigrations(root)).toEqual({ ok: true, violations: [] });
-  });
+    await writeTextFile(join(root, modified), 'export const up = () => 1;\n');
+    await writeTextFile(join(root, staged), 'export const up = () => 2;\n');
+    await runGit(['add', '--', staged, added], root);
+    await rm(join(root, deleted));
 
-  it('rejects nested committed migration files and formats violation lines', async () => {
-    const root = await initRepoWithMigration(
-      'migrations/helpers/001_nested.js',
-      'export const up = () => { /* nested */ };\n',
-    );
-    await writeProjectFile(
-      root,
-      'migrations/helpers/001_nested.js',
-      'export const up = () => { /* nested mutated */ };\n',
-    );
     const result = await verifyCommittedMigrations(root);
-    expect(result).toEqual({
-      ok: true,
-      violations: [{ path: 'migrations/helpers/001_nested.js' }],
-    });
-    if (!result.ok) {
-      throw new Error(result.error);
-    }
-    expect(formatCommittedMigrationViolations(result.violations)).toBe(
-      'database-committed-migration:migrations/helpers/001_nested.js',
+    if (!result.ok) throw new Error(result.error);
+    expect(result.violations).toEqual(paths.map((path) => ({ path })));
+    expect(formatCommittedMigrationViolations(result.violations)).toContain(
+      'database-committed-migration:migrations/helpers/003_nested.js',
     );
-  });
 
-  it('restores modified, staged, and deleted committed migration files', async () => {
-    const original = 'export const up = () => {};\n';
-    const modified = await initRepoWithMigration('migrations/001_initial.js', original);
-    await writeProjectFile(
-      modified,
-      'migrations/001_initial.js',
-      'export const up = () => { /* mutated */ };\n',
-    );
-    expect(await restoreCommittedMigrations(modified, ['migrations/001_initial.js'])).toEqual({
-      ok: true,
-    });
-    expect(await readTextFile(join(modified, 'migrations', '001_initial.js'))).toBe(original);
-
-    const staged = await initRepoWithMigration('migrations/001_initial.js', original);
-    await writeProjectFile(
-      staged,
-      'migrations/001_initial.js',
-      'export const up = () => { /* staged */ };\n',
-    );
-    await runGit(['add', '--', 'migrations/001_initial.js'], staged);
-    expect(await restoreCommittedMigrations(staged, ['migrations/001_initial.js'])).toEqual({
-      ok: true,
-    });
-    expect(await readTextFile(join(staged, 'migrations', '001_initial.js'))).toBe(original);
-
-    const deleted = await initRepoWithMigration('migrations/001_initial.js', original);
-    await rm(join(deleted, 'migrations', '001_initial.js'));
-    expect(await restoreCommittedMigrations(deleted, ['migrations/001_initial.js'])).toEqual({
-      ok: true,
-    });
-    expect(await pathExists(join(deleted, 'migrations', '001_initial.js'))).toBe(true);
-    expect(await readTextFile(join(deleted, 'migrations', '001_initial.js'))).toBe(original);
-  });
-
-  it('captures the discarded migration diff before restore', async () => {
-    const original = 'export const up = () => {};\n';
-    const root = await initRepoWithMigration('migrations/001_initial.js', original);
-    await writeProjectFile(
-      root,
-      'migrations/001_initial.js',
-      'export const up = () => { /* mutated */ };\n',
-    );
-    const diff = await captureCommittedMigrationDiff(root, ['migrations/001_initial.js']);
+    const diff = await captureCommittedMigrationDiff(root, paths);
     expect(await writeCommittedMigrationDiff(root, diff)).toBe(
       RESTORED_MIGRATION_DIFF_RELATIVE_PATH,
     );
-    expect(await readTextFile(join(root, RESTORED_MIGRATION_DIFF_RELATIVE_PATH))).toContain(
-      '/* mutated */',
-    );
-    expect(await restoreCommittedMigrations(root, ['migrations/001_initial.js'])).toEqual({
-      ok: true,
-    });
-    expect(await readTextFile(join(root, 'migrations', '001_initial.js'))).toBe(original);
-  });
+    expect(await restoreCommittedMigrations(root, paths)).toEqual({ ok: true });
+    const saved = await readTextFile(join(root, RESTORED_MIGRATION_DIFF_RELATIVE_PATH));
+    expect(saved).toContain('+export const up = () => 1;');
+    expect(saved).toContain('+export const up = () => 2;');
+    const stagedPaths = await runGit(['diff', '--cached', '--name-only', '--', 'migrations'], root);
+    expect(stagedPaths.trim()).toBe(added);
+    for (const path of [...paths, added])
+      expect(await readTextFile(join(root, path))).toBe(original);
+    expect(await verifyCommittedMigrations(root)).toEqual({ ok: true, violations: [] });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

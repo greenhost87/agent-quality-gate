@@ -3,14 +3,13 @@ import { basename, join, resolve } from 'node:path';
 
 import * as v from 'valibot';
 
-import { verifyFallowConfigPathForProject } from '#system/config/project-artifacts.js';
 import type { EphemeralProjectConfigPaths } from '#system/gate/run/ephemeral-project-configs.js';
 import {
   findProjectForCwd,
   readGlobalQualityGateConfig,
   type GlobalProject,
 } from '#system/config/global-config/global-config.js';
-import { resolveLinkedCheckoutRoot } from '#system/config/linked-checkout/linked-checkout.js';
+import { scopeError, selectedPackages } from '#system/config/linked-checkout/linked-checkout.js';
 import { packagedFallowConfigPath } from '#system/config/packaged-assets/packaged-assets.js';
 import {
   FALLOW_CONFIG_NAME,
@@ -18,7 +17,7 @@ import {
   readOxlintConfigFile,
 } from '#system/config/verify-config-files/verify-config-files.js';
 import { runPresetPreflight } from '#system/gate/run/preset-preflight.js';
-import { writeFallowConfigWithEntries } from '#system/gate/run/verify-tool-run.js';
+import { buildFallowConfig } from '#system/gate/run/verify-tool-run.js';
 import { pathExists, readJsonFile, writeTextIfChanged } from '#system/process/files/files.js';
 import { mergeIgnorePatterns } from '#system/process/run-command/stream-utils.js';
 import { collectOxlintRules, renderProjectSkill } from './render-project-skill.js';
@@ -63,8 +62,13 @@ export async function generateProjectSkill(
 ): Promise<GeneratedProjectSkill> {
   const skillName = v.parse(SkillNameSchema, options.skillName ?? 'code-rules');
   const globalConfig = await readGlobalQualityGateConfig(options.configPath);
-  const project = configuredProject(options.cwd, globalConfig.projects);
-  const projectRoot = resolveLinkedCheckoutRoot(options.cwd, project.root);
+  const selected = configuredProject(options.cwd, globalConfig.projects);
+  const { packages } = selectedPackages(options.cwd, selected, globalConfig.projects);
+  if (!packages[0] || packages.length !== 1)
+    throw new Error('Select one configured scope to generate a project skill.');
+  const error = scopeError(packages[0]);
+  if (error) throw new Error(error);
+  const { project, root: projectRoot } = packages[0];
   const ephemeral: EphemeralProjectConfigPaths = { fallowConfigPaths: [] };
   const preflight = await runPresetPreflight(
     projectRoot,
@@ -80,6 +84,7 @@ export async function generateProjectSkill(
         ? {}
         : { boundaryPluginPriority: globalConfig.verify.boundaryPluginPriority }),
     },
+    project,
   );
   if ('exitCode' in preflight) {
     throw new Error('AQG could not materialize the merged Oxlint policy');
@@ -90,18 +95,15 @@ export async function generateProjectSkill(
     packagedFallow.ignorePatterns ?? [],
     project.ignorePatterns ?? [],
   );
-  const fallowPath = await writeFallowConfigWithEntries(
-    packagedFallowConfigPath(),
-    projectRoot,
-    project.entries,
+  const fallowConfig = buildFallowConfig({
+    packaged: packagedFallow,
+    entries: project.entries,
     ignorePatterns,
-    [],
-    undefined,
-    verifyFallowConfigPathForProject(projectRoot),
-  );
-  const [oxlintConfig, fallowConfig, tsconfig, formatter, packageJson] = await Promise.all([
+    fallowIgnoreDependencies: [],
+    policy: project.fallow,
+  });
+  const [oxlintConfig, tsconfig, formatter, packageJson] = await Promise.all([
     Promise.resolve(readOxlintConfigFile(preflight.oxlintConfigPath)),
-    readFallowConfigFile(fallowPath, 'generated Fallow config'),
     optionalJson(join(projectRoot, 'tsconfig.json')),
     optionalJson(join(projectRoot, '.oxfmtrc.json')),
     optionalJson(join(projectRoot, 'package.json')),

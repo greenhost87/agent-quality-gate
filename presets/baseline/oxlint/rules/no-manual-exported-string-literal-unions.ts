@@ -1,6 +1,9 @@
 import { defineRule, type ESTree } from '@oxlint/plugins';
 
-import { isStaticString } from 'agent-quality-gate/internal/presets/baseline/oxlint/ast.ts';
+import {
+  exportedTypeAliasVisitor,
+  isStaticString,
+} from 'agent-quality-gate/internal/presets/baseline/oxlint/ast.ts';
 
 function isStringLiteralType(node: ESTree.TSType): boolean {
   return node.type === 'TSLiteralType' && isStaticString(node.literal);
@@ -16,17 +19,13 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    return {
-      ExportNamedDeclaration(node) {
-        const declaration = node.declaration;
-        if (
-          declaration?.type === 'TSTypeAliasDeclaration' &&
-          declaration.typeAnnotation.type === 'TSUnionType' &&
-          declaration.typeAnnotation.types.every(isStringLiteralType)
-        ) {
-          context.report({ node: declaration.typeAnnotation, messageId: 'manual' });
-        }
-      },
-    };
+    return exportedTypeAliasVisitor((declaration) => {
+      if (
+        declaration.typeAnnotation.type === 'TSUnionType' &&
+        declaration.typeAnnotation.types.every(isStringLiteralType)
+      ) {
+        context.report({ node: declaration.typeAnnotation, messageId: 'manual' });
+      }
+    });
   },
 });

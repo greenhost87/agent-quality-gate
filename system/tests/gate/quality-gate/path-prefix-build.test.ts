@@ -1,77 +1,58 @@
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'bun:test';
-import * as v from 'valibot';
-
-import { runCapturedProcess } from '#system/process/run-command/run-command.ts';
+import type { Diagnostic } from '#system/gate/run/check-result.ts';
+import {
+  presentStructuredDiagnostics,
+  VERIFY_FAILURE_LOG_RELATIVE_PATH,
+  VERIFY_FAILURE_MAX_LINES,
+} from '#system/gate/quality-gate-run/present-verify-failure.ts';
 import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.ts';
 
-const PresentedSchema = v.object({
-  text: v.string(),
-  full: v.optional(v.string()),
-  spillPath: v.optional(v.string()),
-});
-const OutputSchema = v.object({
-  visible: PresentedSchema,
-  spilled: PresentedSchema,
-  complete: PresentedSchema,
-  fullText: v.string(),
-  spillText: v.string(),
-  budget: v.number(),
-});
-const { tempDirectories: roots } = useTrackedTempDirectories();
+const { makeTempDirectory } = useTrackedTempDirectories();
 
-for (const mode of ['default', 'on', 'off'] as const) {
-  test(`build path prefixes ${mode}: only direct responses change, spill keeps full paths`, async () => {
-    const root = await mkdtemp(join(tmpdir(), 'aqg-path-prefix-build-'));
-    roots.push(root);
-    const bundle = join(root, 'run.js');
-    const build = await runCapturedProcess({
-      command: 'bun',
-      cwd: join(import.meta.dir, '../../../..'),
-      args: [
-        'build',
-        '--target',
-        'bun',
-        '--format',
-        'esm',
-        ...(mode === 'default' ? [] : ['--define', `AQG_PATH_PREFIXES=${String(mode === 'on')}`]),
-        './system/tests/gate/.quality-fixtures/path-prefix-build/run.ts',
-        '--outfile',
-        bundle,
-      ],
-    });
-    expect(build.exitCode).toBe(0);
-    const run = await runCapturedProcess({ command: 'bun', args: [bundle, root], cwd: root });
-    expect(run.exitCode).toBe(0);
-    const result = v.parse(v.pipe(v.string(), v.parseJson(), OutputSchema), run.stdout);
-    expect(result.visible.text.split('\n').length).toBeLessThanOrEqual(5);
-    expect(result.spilled.text.split('\n').length).toBeLessThanOrEqual(5);
-    expect(result.complete.spillPath).toBeUndefined();
-    expect(result.complete.text.split('\n').length).toBeLessThanOrEqual(result.budget);
-    for (let index = 0; index < 12; index += 1) {
-      expect(result.complete.text).toContain(`rule-${String(index)}:`);
-    }
-    if (mode === 'on') {
-      expect(result.complete.text).toContain('Path prefixes');
-      expect(result.complete.text).toContain('@p1/');
-      expect(result.complete.text.length).toBeLessThan(result.fullText.length);
-      expect(result.spillText).not.toContain('Path prefixes');
-      expect(result.spillText).not.toContain('@p1/');
-    } else {
-      expect(result.visible.text).not.toContain('Path prefixes');
-      expect(result.visible.text).not.toContain('@p1/');
-      expect(result.spilled.text).not.toContain('Path prefixes');
-      expect(result.spilled.text).not.toContain('@p1/');
-    }
-    expect(result.spilled.spillPath).toBe('.aqg/aqg-verify-failure.log');
-    expect(result.spilled.full).not.toContain('Path prefixes');
-    expect(result.spilled.full).toContain('app/components/features/very-long-feature-directory');
-    expect(result.spillText).not.toContain('@p1/');
-    expect(result.spillText).not.toContain('Path prefixes');
-    expect(result.spillText).toContain(
-      'app/components/features/very-long-feature-directory/zz-oversized.tsx',
-    );
+test('the path prefix build shortens direct responses and keeps full paths in the log', async () => {
+  const root = await makeTempDirectory('aqg-path-prefix-build-');
+  const build = await Bun.build({
+    entrypoints: [
+      join(import.meta.dir, '../../../gate/quality-gate-run/present-verify-failure.ts'),
+    ],
+    target: 'bun',
+    define: { AQG_PATH_PREFIXES: 'true' },
+    outdir: root,
   });
-}
+  const bundle = build.outputs[0];
+  if (!bundle) expect.unreachable('missing presentation bundle');
+  const compiled: typeof import('#system/gate/quality-gate-run/present-verify-failure.ts') =
+    await import(bundle.path);
+  const prefix = 'app/components/features/very-long-feature-directory';
+  const diagnostics = Array.from({ length: 12 }, (_, index) => ({
+    source: 'test',
+    ruleId: `rule-${String(index)}`,
+    severity: 'error',
+    message: 'detail',
+    location: { path: `${prefix}/item-${String(index)}.tsx` },
+  })) satisfies Diagnostic[];
+  const budget = diagnostics.length + 2;
+  const plain = await presentStructuredDiagnostics(root, { diagnostics }, budget);
+  const compact = await compiled.presentStructuredDiagnostics(root, { diagnostics }, budget);
+  expect(plain.text).not.toContain('@p1/');
+  expect(compact.spillPath).toBeUndefined();
+  expect(compact.text).toContain('Path prefixes');
+  expect(compact.text.length).toBeLessThan(plain.text.length);
+  for (const { ruleId, location } of diagnostics) {
+    expect(compact.text).toContain(ruleId + ':');
+    expect(compact.text).toContain(location.path.replace(prefix, '@p1'));
+  }
+  const spilled = await compiled.presentStructuredDiagnostics(root, { diagnostics });
+  expect(spilled.text.split('\n').length).toBeLessThanOrEqual(VERIFY_FAILURE_MAX_LINES);
+  expect(spilled.spillPath).toBe(VERIFY_FAILURE_LOG_RELATIVE_PATH);
+  expect(spilled.full).toBe(plain.text);
+  const logged = await readFile(join(root, VERIFY_FAILURE_LOG_RELATIVE_PATH), 'utf8');
+  expect(logged).not.toContain('@p1/');
+  expect(logged).not.toContain('Path prefixes');
+  for (const { location, ruleId } of diagnostics) {
+    const visible = spilled.text.includes(ruleId + ':');
+    expect(logged.includes(location.path)).toBe(!visible);
+  }
+});

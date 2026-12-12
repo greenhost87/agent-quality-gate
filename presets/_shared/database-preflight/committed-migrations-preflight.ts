@@ -2,7 +2,7 @@ import {
   checkResultFromDiagnostics,
   failedCheckResult,
   type CheckResult,
-} from 'agent-quality-gate/shared/verify';
+} from 'agent-quality-gate/shared/preset';
 import {
   captureCommittedMigrationDiff,
   restoreCommittedMigrations,

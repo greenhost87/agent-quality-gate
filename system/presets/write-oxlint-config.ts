@@ -1,8 +1,11 @@
-import { isAbsolute, resolve } from 'node:path';
+import { lstatSync, readFileSync } from 'node:fs';
+import { unlink } from 'node:fs/promises';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 
 import * as v from 'valibot';
 
-import { verifyOxlintConfigPathForProject } from '../config/project-artifacts.ts';
+import { writeCachedConfig } from '../config/verify-config-files/config-cache.ts';
+import { oxlintConfigDirectory } from '../config/project-artifacts.ts';
 import {
   readOxlintConfig,
   type OxlintConfig,
@@ -86,12 +89,11 @@ function withAbsoluteSpecifier(
   };
 }
 
-function overrideToJson(override: PresetOxlintOverride): {
-  files: string[];
-  rules: Record<string, OxlintRuleSeverity | readonly [OxlintRuleSeverity, object]>;
-} {
+function overrideToJson(override: PresetOxlintOverride): OxlintOverride {
   return {
     files: [...override.files],
+    ...(override.env === undefined ? {} : { env: override.env }),
+    ...(override.globals === undefined ? {} : { globals: override.globals }),
     rules: normalizeRuleRecord(override.rules),
   };
 }
@@ -183,8 +185,72 @@ export async function writeOxlintConfigForProject(
   rules: Readonly<Record<string, OxlintRuleSetting>>,
   nativePlugins: readonly string[] = [],
   overrides: readonly PresetOxlintOverride[] = [],
+  fixConfigPath?: string,
+  base = readOxlintConfig(packagedOxlintAssetsDirectory),
 ): Promise<string> {
-  const base = readOxlintConfig(packagedOxlintAssetsDirectory);
+  const inputs = { base, packagedOxlintAssetsDirectory, plugins, rules, nativePlugins, overrides };
+  const config = fixConfigPath ? buildOxlintConfig(inputs) : undefined;
+  const configPath = await writeCachedConfig(
+    join(oxlintConfigDirectory(projectRoot), 'verify.config.ts'),
+    inputs,
+    () => `export default ${JSON.stringify(config ?? buildOxlintConfig(inputs), null, 2)};\n`,
+  );
+  await removePreviousConfigCopies(projectRoot, configPath);
+  if (fixConfigPath && config) {
+    // Import elision can destroy emitted decorator metadata. Keep the check in the read-only pass.
+    const safeFix = {
+      ...config,
+      overrides: [
+        ...(config.overrides ?? []),
+        {
+          files: ['**/*.{ts,tsx,cts,mts}'],
+          rules: { 'typescript/consistent-type-imports': 'off' },
+        },
+      ],
+    };
+    await writeTextIfChanged(fixConfigPath, 'export default ' + JSON.stringify(safeFix) + ';\n');
+  }
+  return configPath;
+}
+
+// Earlier builds cached the executable config in the project. Remove only exact copies.
+async function removePreviousConfigCopies(projectRoot: string, configPath: string) {
+  try {
+    let directory = projectRoot;
+    for (const part of ['.aqg', 'cache', 'oxlint']) {
+      directory = join(directory, part);
+      if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return;
+    }
+    const current = readFileSync(configPath);
+    for (const name of [basename(configPath), 'verify.config.ts']) {
+      const path = join(directory, name);
+      const stat = lstatSync(path, { throwIfNoEntry: false });
+      if (stat?.isFile() && stat.size === current.length && readFileSync(path).equals(current)) {
+        await unlink(path);
+      }
+    }
+  } catch {
+    // Cleanup of obsolete cache files must not prevent verification.
+  }
+}
+
+type OxlintConfigInputs = {
+  base: OxlintConfig;
+  packagedOxlintAssetsDirectory: string;
+  plugins: readonly ResolvedOxlintPlugin[];
+  rules: Readonly<Record<string, OxlintRuleSetting>>;
+  nativePlugins: readonly string[];
+  overrides: readonly PresetOxlintOverride[];
+};
+
+function buildOxlintConfig({
+  base,
+  packagedOxlintAssetsDirectory,
+  plugins,
+  rules,
+  nativePlugins,
+  overrides,
+}: OxlintConfigInputs): OxlintConfig {
   const jsPlugins = (base.jsPlugins ?? []).map((plugin) =>
     withAbsoluteSpecifier(plugin, packagedOxlintAssetsDirectory),
   );
@@ -238,7 +304,7 @@ export async function writeOxlintConfigForProject(
     }
   }
 
-  const config: OxlintConfig = {
+  return {
     ...base,
     plugins: mergedNativePlugins,
     jsPlugins: mergedPlugins.filter(
@@ -249,10 +315,6 @@ export async function writeOxlintConfigForProject(
     rules: withoutDisabledPluginRules(mergedRules, disabledPluginNames),
     overrides: configuredOverrides,
   };
-
-  const configPath = verifyOxlintConfigPathForProject(projectRoot);
-  await writeTextIfChanged(configPath, `export default ${JSON.stringify(config, null, 2)};\n`);
-  return configPath;
 }
 
 /**

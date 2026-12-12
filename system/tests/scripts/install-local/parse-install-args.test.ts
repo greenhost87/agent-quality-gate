@@ -1,3 +1,4 @@
+import packageJson from '#package' with { type: 'json' };
 import { describe, expect, it } from 'bun:test';
 
 import {
@@ -19,6 +20,17 @@ describe('parseInstallArgs', () => {
       cursorFlag: false,
       claudeFlag: false,
       codexFlag: false,
+    });
+  });
+
+  it('rejects a v2 download before contacting GitHub', () => {
+    expect(() => parseInstallArgs(['--version', 'v2.0.0'], DEFAULT_PREFIX)).toThrow(
+      'Incompatible AQG version',
+    );
+    expect(
+      parseInstallArgs(['--version', 'v' + packageJson.version], DEFAULT_PREFIX),
+    ).toMatchObject({
+      version: 'v' + packageJson.version,
     });
   });
 

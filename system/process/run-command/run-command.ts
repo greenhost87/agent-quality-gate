@@ -45,19 +45,20 @@ async function waitForProcessExit(
   }
 }
 
-async function inheritedProcessResult(
-  pid: number,
-  exited: Promise<number>,
-  options: CapturedProcessOptions,
-): Promise<CapturedProcessResult> {
-  const outcome = await waitForProcessExit(pid, exited, options.timeoutMs);
-  if (outcome !== 'timeout') {
-    return { exitCode: outcome, stdout: '', stderr: '', error: undefined };
-  }
-  await exited;
-  const timeoutLine =
-    options.timeoutMessage ?? `command exceeded ${String(options.timeoutMs)}ms and was killed`;
-  return { exitCode: 1, stdout: '', stderr: `${timeoutLine}\n`, error: undefined };
+function processResult(exitCode: number, stdout: string, stderr: string): CapturedProcessResult {
+  return { exitCode, stdout, stderr, error: undefined };
+}
+
+function spawnOptions(options: CapturedProcessOptions, inherit: boolean) {
+  const output: 'inherit' | 'pipe' = inherit ? 'inherit' : 'pipe';
+  return {
+    cmd: [options.command, ...(options.args ?? [])],
+    cwd: options.cwd,
+    env: createEnv(options.environment ?? {}),
+    stdin: options.stdin ?? (inherit ? 'inherit' : 'ignore'),
+    stdout: output,
+    stderr: output,
+  };
 }
 
 export async function runCapturedProcess(
@@ -65,43 +66,17 @@ export async function runCapturedProcess(
 ): Promise<CapturedProcessResult> {
   try {
     const inherit = options.inheritOutput === true;
-    const child = spawn({
-      cmd: [options.command, ...(options.args ?? [])],
-      cwd: options.cwd,
-      env: createEnv(options.environment ?? {}),
-      stdin: options.stdin ?? (inherit ? 'inherit' : 'ignore'),
-      stdout: inherit ? 'inherit' : 'pipe',
-      stderr: inherit ? 'inherit' : 'pipe',
-    });
-    if (inherit) {
-      return await inheritedProcessResult(child.pid, child.exited, options);
-    }
-    const stdoutPromise = new Response(child.stdout).text();
-    const stderrPromise = new Response(child.stderr).text();
-    const timeoutMs = options.timeoutMs;
-    if (timeoutMs === undefined) {
-      const [stdout, stderr, exitCode] = await Promise.all([
-        stdoutPromise,
-        stderrPromise,
-        child.exited,
-      ]);
-      return { exitCode, stdout, stderr, error: undefined };
-    }
-
-    const outcome = await waitForProcessExit(child.pid, child.exited, timeoutMs);
-    const [stdout, stderr] = await Promise.all([stdoutPromise, stderrPromise]);
-    if (outcome === 'timeout') {
-      await child.exited;
-      const timeoutLine =
-        options.timeoutMessage ?? `command exceeded ${String(timeoutMs)}ms and was killed`;
-      return {
-        exitCode: 1,
-        stdout,
-        stderr: stderr.length > 0 ? `${timeoutLine}\n${stderr}` : `${timeoutLine}\n`,
-        error: undefined,
-      };
-    }
-    return { exitCode: outcome, stdout, stderr, error: undefined };
+    const child = spawn(spawnOptions(options, inherit));
+    const [stdout, stderr, outcome] = await Promise.all([
+      inherit ? '' : new Response(child.stdout).text(),
+      inherit ? '' : new Response(child.stderr).text(),
+      waitForProcessExit(child.pid, child.exited, options.timeoutMs),
+    ]);
+    if (outcome !== 'timeout') return processResult(outcome, stdout, stderr);
+    await child.exited;
+    const timeoutLine =
+      options.timeoutMessage ?? `command exceeded ${String(options.timeoutMs)}ms and was killed`;
+    return processResult(1, stdout, `${timeoutLine}\n${stderr}`);
   } catch (error) {
     return failureResult(error instanceof Error ? error : new Error(String(error)));
   }
@@ -110,20 +85,12 @@ export async function runCapturedProcess(
 export function runCapturedProcessSync(options: CapturedProcessOptions): CapturedProcessResult {
   try {
     const inherit = options.inheritOutput === true;
-    const result = spawnSync({
-      cmd: [options.command, ...(options.args ?? [])],
-      cwd: options.cwd,
-      env: createEnv(options.environment ?? {}),
-      stdin: options.stdin ?? (inherit ? 'inherit' : 'ignore'),
-      stdout: inherit ? 'inherit' : 'pipe',
-      stderr: inherit ? 'inherit' : 'pipe',
-    });
-    return {
-      exitCode: result.exitCode,
-      stdout: inherit ? '' : (result.stdout?.toString() ?? ''),
-      stderr: inherit ? '' : (result.stderr?.toString() ?? ''),
-      error: undefined,
-    };
+    const result = spawnSync(spawnOptions(options, inherit));
+    return processResult(
+      result.exitCode,
+      inherit ? '' : (result.stdout?.toString() ?? ''),
+      inherit ? '' : (result.stderr?.toString() ?? ''),
+    );
   } catch (error) {
     return failureResult(error instanceof Error ? error : new Error(String(error)));
   }

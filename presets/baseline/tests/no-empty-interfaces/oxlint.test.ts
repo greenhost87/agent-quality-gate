@@ -1,65 +1,38 @@
 import { expect, test } from 'bun:test';
 import { packagedAssetsDirectory, readOxlintConfig } from 'agent-quality-gate/shared/verify';
-import {
-  runOxlintFixture,
-  runOxlintFixtureRules,
-} from 'agent-quality-gate/internal/presets/baseline/tests/support/run-oxlint.ts';
+import { lintBaselineFixtures } from 'agent-quality-gate/internal/presets/baseline/tests/support/run-oxlint.ts';
 
 const rule = 'aqg/no-empty-interfaces';
-const customMessage = 'Do not declare empty interfaces.';
 const emptyObjectType = 'typescript/no-empty-object-type';
 const emptyObjectSetting = [
   'error',
   { allowInterfaces: 'always', allowObjectTypes: 'never' },
 ] as const;
 
-async function expectCustomRejected(fixture: string) {
-  const result = await runOxlintFixture(
-    `no-empty-interfaces/invalid/${fixture}`,
-    'source.ts',
-    rule,
+test('AQG handles empty interfaces and TypeScript handles empty object types without duplicates', () => {
+  const interfaces = ['empty-no-extends', 'empty-single-extends', 'empty-multi-extends'].map(
+    (name) => 'invalid/' + name + '/source.ts',
   );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(customMessage);
-  expect(result.output).toContain('aqg(no-empty-interfaces)');
-  expect(result.output).not.toContain('no-empty-object-type');
-}
-
-async function expectAllowed(fixture: string) {
-  const result = await runOxlintFixture(`no-empty-interfaces/valid/${fixture}`, 'source.ts', rule);
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
-}
-
-test('no-empty-interfaces rejects empty interface without extends', async () => {
-  await expectCustomRejected('empty-no-extends');
-});
-
-test('no-empty-interfaces rejects empty interface with single extends', async () => {
-  await expectCustomRejected('empty-single-extends');
-});
-
-test('no-empty-interfaces rejects empty interface with multiple extends', async () => {
-  await expectCustomRejected('empty-multi-extends');
-});
-
-test('no-empty-interfaces allows non-empty interfaces', async () => {
-  await expectAllowed('non-empty');
-});
-
-test('empty object type literal is owned by no-empty-object-type only', async () => {
-  const result = await runOxlintFixtureRules(
-    'no-empty-interfaces/invalid/empty-object-type',
-    'source.ts',
+  const emptyObject = 'invalid/empty-object-type/source.ts';
+  const nonEmpty = 'valid/non-empty/source.ts';
+  const reports = lintBaselineFixtures(
+    'no-empty-interfaces',
+    [...interfaces, emptyObject, nonEmpty],
     {
-      [rule]: 'error',
-      [emptyObjectType]: [...emptyObjectSetting],
+      rules: { [rule]: 'error', [emptyObjectType]: emptyObjectSetting },
     },
-    { plugins: ['typescript'] },
   );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain('typescript(no-empty-object-type)');
-  expect(result.output).not.toContain('aqg(no-empty-interfaces)');
+  for (const entry of interfaces) {
+    expect(
+      reports(entry).map((report) => report.code),
+      entry,
+    ).toEqual(['aqg(no-empty-interfaces)']);
+    expect(reports(entry)[0]?.message).toContain('Do not declare empty interfaces.');
+  }
+  expect(reports(nonEmpty)).toEqual([]);
+  expect(reports(emptyObject).map((report) => report.code)).toEqual([
+    'typescript(no-empty-object-type)',
+  ]);
 });
 
 test('assets keeps no-empty-object-type interface-always object-never', () => {

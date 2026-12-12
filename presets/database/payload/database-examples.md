@@ -107,7 +107,7 @@ export async function getOrderById(id: number): Promise<Order | null> {
     WHERE id = ${id}
     LIMIT 1
   `;
-  return rows[0] ?? null;
+  return rows.at(0) ?? null;
 }
 
 export async function listOrdersByIds(ids: number[]): Promise<Order[]> {
@@ -285,4 +285,3 @@ describe('orders database integration', () => {
   });
 });
 ```
-

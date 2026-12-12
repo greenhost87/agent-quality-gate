@@ -6,7 +6,7 @@ import * as v from 'valibot';
 import { readJsonFile } from '#system/process/files/files.js';
 import { runCapturedProcess } from '#system/process/run-command/run-command.js';
 import { failedCheckResult, opaqueCheckResult, type CheckResult } from '../run/check-result.js';
-import { fallowCacheConfigEntry, fallowExecutablePath } from '../run/verify-tool-run.js';
+import { fallowExecutablePath } from '../run/verify-tool-run.js';
 
 const FallowDiscoveredFilesSchema = v.pipe(
   v.object({
@@ -57,8 +57,6 @@ export type ListFallowDiscoveredFilesOptions = {
   listIgnorePatterns?: readonly string[];
   environment?: Record<string, string>;
   failurePrefix?: string;
-  /** Extraction cache (`cache.dir`) for the generated `list` config. */
-  cacheDir?: string;
 };
 
 export type ListFallowDiscoveredFilesResult =
@@ -101,7 +99,6 @@ async function resolveFallowListConfigPath(
       `${JSON.stringify(
         {
           ...base,
-          ...fallowCacheConfigEntry(options.cacheDir),
           production: false,
           ...(options.listIgnorePatterns === undefined
             ? {}

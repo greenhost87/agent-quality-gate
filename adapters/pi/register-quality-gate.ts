@@ -13,11 +13,10 @@ import {
 } from '#system/config/global-config/global-config.js';
 import {
   decideFollowUp,
-  executeQualityGateForCwd,
   followUpForSettledResult,
   toolOutput,
 } from '#system/gate/quality-gate-run/quality-gate-run.js';
-import type { RegisterQualityGateOptions } from '#system/gate/quality-gate-run/quality-gate-run.js';
+import { executeAdapterGate, type AdapterGateOptions } from '../hooks/adapter-gate.js';
 import { VERIFY_TOOL_NAME } from '../hooks/verify-tool-name.js';
 import { branchEndsWithAskUser } from './session-ask-user.js';
 import { activeToolNamesForCwd } from './verify-tool-visibility.js';
@@ -43,20 +42,14 @@ function agentEndCanSettle(event: AgentEndEvent | SessionStartEvent): boolean {
   return stopReason === undefined || !NON_TERMINAL_STOP_REASONS.has(stopReason);
 }
 
-async function workspaceIsConfigured(
-  cwd: string,
-  options: RegisterQualityGateOptions,
-): Promise<boolean> {
+async function workspaceIsConfigured(cwd: string, options: AdapterGateOptions): Promise<boolean> {
   return (
     findProjectForCwd(cwd, (await readGlobalQualityGateConfig(options.configPath)).projects) !==
     undefined
   );
 }
 
-function registerVerifyTool(
-  pi: QualityGateExtensionApi,
-  options: RegisterQualityGateOptions,
-): void {
+function registerVerifyTool(pi: QualityGateExtensionApi, options: AdapterGateOptions): void {
   pi.registerTool({
     name: VERIFY_TOOL_NAME,
     label: 'Verify',
@@ -84,7 +77,7 @@ function registerVerifyTool(
       return new Container();
     },
     async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
-      const run = await executeQualityGateForCwd(ctx.cwd, options);
+      const run = await executeAdapterGate(ctx.cwd, options);
       const output = await toolOutput(run);
       const text =
         run.kind === 'ran' && run.result.exitCode !== 0
@@ -101,7 +94,7 @@ function registerVerifyTool(
 async function bindConfiguredWorkspace(
   pi: QualityGateExtensionApi,
   cwd: string,
-  options: RegisterQualityGateOptions,
+  options: AdapterGateOptions,
 ): Promise<void> {
   let followUpAttempts = 0;
   registerVerifyTool(pi, options);
@@ -111,9 +104,7 @@ async function bindConfiguredWorkspace(
     if (!agentEndCanSettle(event) || branchEndsWithAskUser(branch)) {
       return;
     }
-    const followUp = await followUpForSettledResult(
-      await executeQualityGateForCwd(ctx.cwd, options),
-    );
+    const followUp = await followUpForSettledResult(await executeAdapterGate(ctx.cwd, options));
     if (followUp === undefined) {
       followUpAttempts = 0;
       return;
@@ -136,7 +127,7 @@ async function bindConfiguredWorkspace(
 
 export function registerQualityGate(
   pi: QualityGateExtensionApi,
-  options: RegisterQualityGateOptions = {},
+  options: AdapterGateOptions = {},
 ): void {
   let bound = false;
   pi.on('session_start', async (_event, ctx) => {

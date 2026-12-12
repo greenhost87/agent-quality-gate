@@ -8,6 +8,7 @@ import {
 } from 'agent-quality-gate/internal/presets/database-sqlite/gate-config.ts';
 
 const CUSTOM_DATABASE_DIRECTORY = 'src/server/database';
+const CUSTOM_TEST_DATABASE_PATH = 'src/tests/setup/testDatabase.ts';
 
 describe('database-sqlite preset gate config', () => {
   it('parses a project-relative database directory', () => {
@@ -22,12 +23,31 @@ describe('database-sqlite preset gate config', () => {
     expect(parsePresetConfig({ databaseDirectory: 'src\\database' })).toBeUndefined();
   });
 
-  it('configures boundaries and relocates production managed files', () => {
+  it('parses the setup path independently and rejects unsafe or renamed setup files', () => {
+    expect(parsePresetConfig({ testDatabasePath: CUSTOM_TEST_DATABASE_PATH })).toEqual({
+      testDatabasePath: CUSTOM_TEST_DATABASE_PATH,
+    });
+    for (const testDatabasePath of [
+      '/tmp/testDatabase.ts',
+      '../testDatabase.ts',
+      'src\\testDatabase.ts',
+      'src/setup.ts',
+    ]) {
+      expect(
+        parsePresetConfig({ databaseDirectory: CUSTOM_DATABASE_DIRECTORY, testDatabasePath }),
+      ).toEqual({ databaseDirectory: CUSTOM_DATABASE_DIRECTORY });
+    }
+  });
+
+  it('configures both rules and relocates the selected managed files', () => {
     const rules: Record<string, OxlintRuleSetting> = {
       'database-sqlite/boundaries': { severity: 'error', phase: 'boundaries' },
       'database-sqlite/test-boundaries': { severity: 'error', phase: 'boundaries' },
     };
-    const config = { databaseDirectory: CUSTOM_DATABASE_DIRECTORY };
+    const config = {
+      databaseDirectory: CUSTOM_DATABASE_DIRECTORY,
+      testDatabasePath: CUSTOM_TEST_DATABASE_PATH,
+    };
 
     applyConfiguredRules(rules, config);
 
@@ -45,7 +65,15 @@ describe('database-sqlite preset gate config', () => {
       'src/server/database/connection.ts',
     );
     expect(resolveManagedFileDestination('tests/setup/testDatabase.ts', config)).toBe(
+      CUSTOM_TEST_DATABASE_PATH,
+    );
+    expect(resolveManagedFileDestination('tests/setup/testDatabase.ts', {})).toBe(
       'tests/setup/testDatabase.ts',
     );
+    expect(
+      resolveManagedFileDestination('system/database/migrate.ts', {
+        testDatabasePath: CUSTOM_TEST_DATABASE_PATH,
+      }),
+    ).toBe('system/database/migrate.ts');
   });
 });

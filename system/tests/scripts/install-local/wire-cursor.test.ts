@@ -48,7 +48,7 @@ describe('wireHooksDocument', () => {
         stop: [
           {
             command: stopHookCommand('/opt/stop-hook.js'),
-            timeout: 120,
+            timeout: 300,
           },
         ],
       },
@@ -78,7 +78,7 @@ describe('wireHooksDocument', () => {
           { command: './hooks/wezterm-notify.sh' },
           {
             command: stopHookCommand('/stable/stop-hook.js'),
-            timeout: 120,
+            timeout: 300,
           },
         ],
       },

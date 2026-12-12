@@ -1,4 +1,4 @@
-import { defineRule, type Context, type ESTree } from '@oxlint/plugins';
+import { defineRule, type Context, type ESTree, type Options } from '@oxlint/plugins';
 import * as v from 'valibot';
 
 import {
@@ -24,8 +24,8 @@ import {
   unitTestsDirectoryPattern,
 } from './dao-boundaries-shared.ts';
 
-import { astIndex } from 'agent-quality-gate/shared/oxlint';
-import type { AstParentOf } from 'agent-quality-gate/shared/oxlint';
+import { astIndex, createOptionsRefCache } from 'agent-quality-gate/shared/oxlint';
+import type { AstIndex } from 'agent-quality-gate/shared/oxlint';
 
 export interface TestDatabaseScanFlags {
   isTestOrE2eFile: boolean;
@@ -44,16 +44,10 @@ export interface TestDatabaseState {
   usesManagedHook: boolean;
 }
 
-export interface TestDatabaseDeferred {
-  identifierReferences: ESTree.Node[];
-  concurrentReferences: ESTree.Node[];
-}
-
 export interface TestDatabaseScanState {
   flags: TestDatabaseScanFlags;
   bindings: TestDatabaseBindings;
   state: TestDatabaseState;
-  deferred: TestDatabaseDeferred;
 }
 
 const TestDatabaseOptionsSchema = v.object({
@@ -282,11 +276,11 @@ function isBeforeAllCallee(
 
 function reportBeforeAllDaoUses(
   context: Context,
-  scanState: TestDatabaseScanState,
-  parentOf: AstParentOf,
+  bindings: TestDatabaseBindings,
+  index: AstIndex,
 ): void {
-  const { bindings, deferred } = scanState;
-  for (const node of deferred.identifierReferences) {
+  const parentOf = (node: ESTree.Node) => index.parentOf(node);
+  for (const node of index.nodesOfType('Identifier')) {
     if (node.type !== 'Identifier') continue;
     if (!bindings.productionDaoBindings.has(node.name)) continue;
     if (!isIdentifierReference(node, parentOf)) continue;
@@ -296,10 +290,14 @@ function reportBeforeAllDaoUses(
   }
 }
 
-function reportConcurrentUses(context: Context, scanState: TestDatabaseScanState): void {
-  const { bindings, deferred } = scanState;
-  for (const node of deferred.concurrentReferences) {
+function reportConcurrentUses(
+  context: Context,
+  bindings: TestDatabaseBindings,
+  index: AstIndex,
+): void {
+  for (const node of index.nodesOfType('MemberExpression')) {
     if (node.type !== 'MemberExpression' || node.property.type !== 'Identifier') continue;
+    if (node.computed || node.property.name !== 'concurrent') continue;
     if (!isBunTestApiReference(node.object, bindings)) continue;
     context.report({ node: node.property, messageId: 'concurrent' });
   }
@@ -315,10 +313,6 @@ function emptyScanState(flags: TestDatabaseScanFlags): TestDatabaseScanState {
       beforeAllBindings: new Set(),
     },
     state: { usesManagedHook: false },
-    deferred: {
-      identifierReferences: [],
-      concurrentReferences: [],
-    },
   };
 }
 
@@ -349,6 +343,10 @@ export const testDatabaseBoundaries = defineRule({
     },
   },
   createOnce(context) {
+    const optionsCache = createOptionsRefCache(
+      (options: Readonly<Options>) =>
+        new Set(v.parse(TestDatabaseOptionsSchema, options[0] ?? {}).infrastructureImports),
+    );
     let relativePath = '';
     let infrastructureImports: ReadonlySet<string> = new Set();
     let scanState = emptyScanState({
@@ -360,9 +358,6 @@ export const testDatabaseBoundaries = defineRule({
     return {
       before() {
         relativePath = projectPath(context);
-        infrastructureImports = new Set(
-          v.parse(TestDatabaseOptionsSchema, context.options[0] ?? {}).infrastructureImports,
-        );
         const isTestOrE2eFile =
           testsDirectoryPattern.test(relativePath) || e2eDirectoryPattern.test(relativePath);
         const isTestDatabaseSetup =
@@ -371,6 +366,7 @@ export const testDatabaseBoundaries = defineRule({
         if (!isTestOrE2eFile && !isTestDatabaseSetup) {
           return false;
         }
+        infrastructureImports = optionsCache.get(context.options);
         scanState = emptyScanState({
           isTestOrE2eFile,
           isTestDatabaseSetup,
@@ -394,9 +390,6 @@ export const testDatabaseBoundaries = defineRule({
           reportGenericName(context, node, node.id?.name ?? null);
         }
       },
-      Identifier(node) {
-        scanState.deferred.identifierReferences.push(node);
-      },
       ImportDeclaration(node) {
         const { flags, bindings, state } = scanState;
         handleTestDatabaseImportDeclaration(context, node, {
@@ -410,15 +403,6 @@ export const testDatabaseBoundaries = defineRule({
           productionDaoBindings: bindings.productionDaoBindings,
           state,
         });
-      },
-      MemberExpression(node) {
-        if (
-          !node.computed &&
-          node.property.type === 'Identifier' &&
-          node.property.name === 'concurrent'
-        ) {
-          scanState.deferred.concurrentReferences.push(node);
-        }
       },
       NewExpression(node) {
         reportForbiddenContainer(
@@ -437,10 +421,19 @@ export const testDatabaseBoundaries = defineRule({
         if (!scanState.state.usesManagedHook) {
           return;
         }
+        const { bindings } = scanState;
+        const namespace = bindings.bunTestNamespaces.size > 0;
+        const beforeAll =
+          bindings.productionDaoBindings.size > 0 &&
+          (namespace || bindings.beforeAllBindings.size > 0);
+        const source = context.sourceCode.text;
+        const concurrent =
+          (namespace || bindings.bunTestBindings.size > 0) &&
+          (source.includes('concurrent') || source.includes('\\u'));
+        if (!beforeAll && !concurrent) return;
         const index = astIndex(context.sourceCode.ast);
-        const parentOf: AstParentOf = (node) => index.parentOf(node);
-        reportBeforeAllDaoUses(context, scanState, parentOf);
-        reportConcurrentUses(context, scanState);
+        if (beforeAll) reportBeforeAllDaoUses(context, bindings, index);
+        if (concurrent) reportConcurrentUses(context, bindings, index);
       },
     };
   },

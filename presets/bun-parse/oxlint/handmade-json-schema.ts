@@ -302,24 +302,6 @@ function schemaScanContext(
   return { bindings, schemas: collectSchemaConsts(program) };
 }
 
-export function collectLooseRecordSchemaNames(
-  program: ESTree.Program,
-  sourceText?: string,
-): Set<string> {
-  const context = schemaScanContext(program, sourceText);
-  if (context == null) {
-    return new Set();
-  }
-  const { bindings, schemas } = context;
-  const names = new Set<string>();
-  for (const [name, entry] of schemas) {
-    if (isLooseRecordSchemaConst(entry.init, schemas, bindings)) {
-      names.add(name);
-    }
-  }
-  return names;
-}
-
 function handmadeJsonSchemaShape(
   name: string,
   init: ESTree.Expression,
@@ -334,16 +316,17 @@ function handmadeJsonSchemaShape(
   return shape.handmade ? shape : null;
 }
 
-export function findHandmadeJsonSchemaNames(
+export function scanHandmadeJsonSchemas(
   program: ESTree.Program,
   sourceText?: string,
-): Map<string, ESTree.BindingIdentifier> {
+): { reported: Map<string, ESTree.BindingIdentifier>; looseSchemaNames: Set<string> } {
+  const reported = new Map<string, ESTree.BindingIdentifier>();
+  const looseSchemaNames = new Set<string>();
   const context = schemaScanContext(program, sourceText);
   if (context == null) {
-    return new Map();
+    return { reported, looseSchemaNames };
   }
   const { bindings, schemas } = context;
-  const reported = new Map<string, ESTree.BindingIdentifier>();
   for (const [name, entry] of schemas) {
     const shape = handmadeJsonSchemaShape(name, entry.init, schemas, bindings);
     if (shape != null) {
@@ -358,7 +341,8 @@ export function findHandmadeJsonSchemaNames(
     }
     if (isLooseRecordSchemaConst(entry.init, schemas, bindings)) {
       reported.set(name, entry.id);
+      looseSchemaNames.add(name);
     }
   }
-  return reported;
+  return { reported, looseSchemaNames };
 }

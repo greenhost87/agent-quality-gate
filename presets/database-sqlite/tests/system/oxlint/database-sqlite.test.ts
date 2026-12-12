@@ -1,86 +1,44 @@
-import { spawn, write } from 'bun';
 import { describe, expect, it } from 'bun:test';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { ruleMessages } from 'agent-quality-gate/testing/oxlint';
+import plugin from 'agent-quality-gate/internal/presets/database-sqlite/oxlint/database-sqlite.ts';
 
-const oxlintPath = resolve('node_modules/.bin/oxlint');
-const pluginPath = resolve(import.meta.dir, '../../../oxlint/database-sqlite.ts');
-
-async function runOxlint(
-  relativePath: string,
-  source: string,
+function runRule(
+  entry: string,
+  code: string,
   rule = 'database-sqlite/boundaries',
-  options?: object,
-): Promise<OxlintResult> {
-  const workspace = await realpath(await mkdtemp(join(tmpdir(), 'database-sqlite-')));
-  const sourcePath = join(workspace, relativePath);
-  const configPath = join(workspace, 'oxlint.json');
-  await mkdir(dirname(sourcePath), { recursive: true });
-  await Promise.all([
-    write(sourcePath, source),
-    write(
-      configPath,
-      JSON.stringify({
-        categories: { correctness: 'off' },
-        jsPlugins: [{ name: 'database-sqlite', specifier: pluginPath }],
-        rules: { [rule]: options === undefined ? 'error' : ['error', options] },
-      }),
-    ),
-  ]);
-  try {
-    const child = spawn({
-      cmd: [oxlintPath, '--format', 'agent', '--config', configPath, sourcePath],
-      cwd: workspace,
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    const [stdout, stderr, status] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    return { output: `${stdout}${stderr}`, status };
-  } finally {
-    await rm(workspace, { recursive: true, force: true });
-  }
+  options?: Record<string, string>,
+) {
+  return ruleMessages(plugin, rule, {
+    cwd: '/project',
+    entry,
+    code,
+    options: options ? [options] : [],
+  });
 }
 
-async function expectAllowed(relativePath: string, source: string): Promise<void> {
-  const result = await runOxlint(relativePath, source);
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+function expectAllowed(relativePath: string, source: string): void {
+  const result = runRule(relativePath, source);
+  expect(result).toEqual([]);
 }
 
-async function expectAllowedByRule(
-  rule: string,
-  relativePath: string,
-  source: string,
-): Promise<void> {
-  const result = await runOxlint(relativePath, source, rule);
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+function expectAllowedByRule(rule: string, relativePath: string, source: string): void {
+  const result = runRule(relativePath, source, rule);
+  expect(result).toEqual([]);
 }
 
-async function expectRejected(
-  relativePath: string,
-  source: string,
-  message: string,
-): Promise<void> {
-  const result = await runOxlint(relativePath, source);
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(message);
+function expectRejected(relativePath: string, source: string, message: string): void {
+  const result = runRule(relativePath, source);
+  expect(result.join('\n')).toContain(message);
 }
 
-async function expectRejectedByRule(
+function expectRejectedByRule(
   rule: string,
   relativePath: string,
   source: string,
   message: string,
-): Promise<void> {
-  const result = await runOxlint(relativePath, source, rule);
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(message);
+): void {
+  const result = runRule(relativePath, source, rule);
+  expect(result.join('\n')).toContain(message);
 }
 
 function sourceLines(...lines: string[]): string {
@@ -88,224 +46,237 @@ function sourceLines(...lines: string[]): string {
 }
 
 describe('database-sqlite boundaries', () => {
-  it('supports a configured database directory', async () => {
+  it('supports a configured database directory', () => {
     const options = { databaseDirectory: 'src/server/database' };
     const source = `import { Database } from 'bun:sqlite';\n`;
-    const result = await runOxlint(
+    const result = runRule(
       'src/server/database/connection.ts',
       source,
       'database-sqlite/boundaries',
       options,
     );
-    expect(result).toEqual({ output: '', status: 0 });
+    expect(result).toEqual([]);
 
-    const connectionResult = await runOxlint(
+    const connectionResult = runRule(
       'src/server/orders/service.ts',
       `import { getDatabase } from '@/src/server/database/connection';\n`,
       'database-sqlite/boundaries',
       options,
     );
-    expect(connectionResult.status).not.toBe(0);
-    expect(connectionResult.output).toContain(
+    expect(connectionResult.join('\n')).toContain(
       'Compose the SQLite connection outside system modules',
     );
 
-    const migrationResult = await runOxlint(
+    const migrationResult = runRule(
       'tests/orders/service.test.ts',
       `import { migrate } from '@/src/server/database/migrate';\n`,
       'database-sqlite/test-boundaries',
       options,
     );
-    expect(migrationResult.status).not.toBe(0);
-    expect(migrationResult.output).toContain(
+    expect(migrationResult.join('\n')).toContain(
       'SQLite migration and test connection infrastructure is available only',
     );
   });
 
-  it('keeps runtime driver imports in database infrastructure', async () => {
+  it('keeps runtime driver imports in database infrastructure', () => {
     const message = 'Import the bun:sqlite runtime only from managed database infrastructure';
-    await Promise.all([
-      expectRejected(
-        'system/orders/service.ts',
-        `import { Database } from 'bun:sqlite';\n`,
-        message,
-      ),
-      expectAllowed('system/orders/service.ts', `import type { Database } from 'bun:sqlite';\n`),
-      expectAllowed('system/database/connection.ts', `import { Database } from 'bun:sqlite';\n`),
-      expectAllowed('tests/setup/testDatabase.ts', `import { Database } from 'bun:sqlite';\n`),
-      expectRejected(
-        'system/database/orders/orders.dao.ts',
-        `import { Database } from 'bun:sqlite';\n`,
-        message,
-      ),
-    ]);
+    expectRejected('system/orders/service.ts', `import { Database } from 'bun:sqlite';\n`, message);
+    expectAllowed('system/orders/service.ts', `import type { Database } from 'bun:sqlite';\n`);
+    expectAllowed('system/database/connection.ts', `import { Database } from 'bun:sqlite';\n`);
+    expectAllowed('tests/setup/testDatabase.ts', `import { Database } from 'bun:sqlite';\n`);
+    expectRejected(
+      'system/database/orders/orders.dao.ts',
+      `import { Database } from 'bun:sqlite';\n`,
+      message,
+    );
   });
 
-  it('keeps connection composition outside system services', async () => {
+  it('keeps connection composition outside system services', () => {
     const source = `import { getDatabase } from '@/system/database/connection';\n`;
-    await Promise.all([
-      expectRejected(
-        'system/orders/service.ts',
-        source,
-        'Compose the SQLite connection outside system modules',
-      ),
-      expectAllowed('app/api/orders/route.ts', source),
-      expectAllowed('tests/orders/service.test.ts', source),
-    ]);
+    expectRejected(
+      'system/orders/service.ts',
+      source,
+      'Compose the SQLite connection outside system modules',
+    );
+    expectAllowed('app/api/orders/route.ts', source);
+    expectAllowed('tests/orders/service.test.ts', source);
   });
 
-  it('requires one DAO domain directory', async () => {
+  it('requires one DAO domain directory', () => {
     const message = 'DAO files must be inside system/database/<domain>';
-    await Promise.all([
-      expectAllowed('system/database/orders/orders.dao.ts', 'export class OrdersDao {}\n'),
-      expectRejected('system/database/orders.dao.ts', 'export class OrdersDao {}\n', message),
-      expectRejected('tests/orders.dao.ts', 'export class OrdersDao {}\n', message),
-    ]);
+    expectAllowed('system/database/orders/orders.dao.ts', 'export class OrdersDao {}\n');
+    expectRejected('system/database/orders.dao.ts', 'export class OrdersDao {}\n', message);
+    expectRejected('tests/orders.dao.ts', 'export class OrdersDao {}\n', message);
   });
 
-  it('keeps SQLite statements in DAO modules', async () => {
+  it('keeps SQLite statements in DAO modules', () => {
     const query = sourceLines(
       `import type { Database } from 'bun:sqlite';`,
       `import { getDatabase } from '../system/database/connection.ts';`,
       'function activeDatabase(): Database { return getDatabase(); }',
       'activeDatabase().query(`SELECT * FROM applications`).all();',
     );
-    await Promise.all([
-      expectRejected('viewer/db.ts', query, 'Execute SQLite statements only from DAO modules'),
-      expectAllowed(
-        'system/database/applications/applications.dao.ts',
-        sourceLines(
-          `import type { Database } from 'bun:sqlite';`,
-          'export function listApplications(database: Database): unknown[] {',
-          '  return database.query(`SELECT * FROM applications`).all();',
-          '}',
-        ),
+    expectRejected('viewer/db.ts', query, 'Execute SQLite statements only from DAO modules');
+    expectAllowed(
+      'system/database/applications/applications.dao.ts',
+      sourceLines(
+        `import type { Database } from 'bun:sqlite';`,
+        'export function listApplications(database: Database): unknown[] {',
+        '  return database.query(`SELECT * FROM applications`).all();',
+        '}',
       ),
-      expectAllowed('viewer/search.ts', `searchClient.query('applications');\n`),
-    ]);
+    );
+    expectAllowed('viewer/search.ts', `searchClient.query('applications');\n`);
   });
 
-  it('rejects DAO-to-DAO imports', async () => {
-    await expectRejected(
+  it('rejects DAO-to-DAO imports', () => {
+    expectRejected(
       'system/database/orders/orders.dao.ts',
       `import { findUser } from '../users/users.dao';\n`,
       'DAO implementation modules must not import other DAO implementation modules.',
     );
   });
 
-  it('keeps DDL in migration infrastructure', async () => {
+  it('keeps DDL in migration infrastructure', () => {
     const source = `const statement = 'CREATE TABLE orders (id TEXT)';\n`;
     const message = 'Schema DDL is allowed only in migrations/';
-    await Promise.all([
-      expectRejected('system/database/orders/orders.dao.ts', source, message),
-      expectAllowed('system/database/migrate.ts', source),
-      expectAllowed('tests/setup/testDatabase.ts', source),
-      expectAllowed('tests/e2e/application.pw.ts', `const label = 'Create New';\n`),
-    ]);
+    expectRejected('system/database/orders/orders.dao.ts', source, message);
+    expectAllowed('system/database/migrate.ts', source);
+    expectAllowed('tests/setup/testDatabase.ts', source);
+    expectAllowed('tests/e2e/application.pw.ts', `const label = 'Create New';\n`);
+  });
+});
+
+describe('relocated database-sqlite setup', () => {
+  const options = {
+    databaseDirectory: 'cli/src/system/database',
+    testDatabasePath: 'cli/src/tests/setup/testDatabase.ts',
+  };
+  const boundariesRule = 'database-sqlite/boundaries';
+  const testRule = 'database-sqlite/test-boundaries';
+
+  it('grants driver and DDL exceptions only at the configured path', () => {
+    const source = sourceLines(
+      `import { Database } from 'bun:sqlite';`,
+      `new Database(':memory:').exec('CREATE TABLE orders (id TEXT)');`,
+    );
+    expect(runRule(options.testDatabasePath, source, boundariesRule, options)).toEqual([]);
+    const old = runRule('tests/setup/testDatabase.ts', source, boundariesRule, options);
+    expect(old.join('\n')).toContain('Import the bun:sqlite runtime only');
+    expect(old.join('\n')).toContain(options.testDatabasePath);
+  });
+
+  it('preserves setup export and nested package test boundaries', () => {
+    const migrationImport = `import { runDatabaseMigrations } from '@/system/database/migrate';\n`;
+    expect(runRule(options.testDatabasePath, migrationImport, testRule, options)).toEqual([]);
+    const [exportResult, migrationResult, unitResult] = [
+      runRule(options.testDatabasePath, 'export const extra = 1;\n', testRule, options),
+      runRule('cli/tests/integration/orders.test.ts', migrationImport, testRule, options),
+      runRule(
+        'cli/tests/unit/orders.test.ts',
+        `import { useIsolatedTestDatabase } from '@/tests/setup/testDatabase';\n`,
+        testRule,
+        options,
+      ),
+    ];
+    expect(exportResult.join('\n')).toContain('testDatabase.ts may export only');
+    expect(migrationResult.join('\n')).toContain(`available only from ${options.testDatabasePath}`);
+    expect(unitResult.join('\n')).toContain(
+      `Unit tests must not import ${options.testDatabasePath}`,
+    );
   });
 });
 
 describe('database-sqlite test boundaries', () => {
   const rule = 'database-sqlite/test-boundaries';
 
-  it('exposes only the managed hook from testDatabase', async () => {
-    await Promise.all([
-      expectAllowedByRule(
-        rule,
-        'tests/setup/testDatabase.ts',
-        `export function useIsolatedTestDatabase(): void {}\n`,
-      ),
-      expectRejectedByRule(
-        rule,
-        'tests/setup/testDatabase.ts',
-        `export function releaseDatabaseForTests(): void {}\n`,
-        'testDatabase.ts may export only useIsolatedTestDatabase.',
-      ),
-      expectRejectedByRule(
-        rule,
-        'tests/integration/orders.test.ts',
-        `import { releaseDatabaseForTests } from '@/tests/setup/testDatabase';\n`,
-        'Import only useIsolatedTestDatabase from tests/setup/testDatabase.ts.',
-      ),
-      expectRejectedByRule(
-        rule,
-        'tests/integration/orders.test.ts',
-        `import { createTestDatabase } from '@/tests/setup/test-database';\n`,
-        'Import only useIsolatedTestDatabase from tests/setup/testDatabase.ts.',
-      ),
-    ]);
+  it('exposes only the managed hook from testDatabase', () => {
+    expectAllowedByRule(
+      rule,
+      'tests/setup/testDatabase.ts',
+      `export function useIsolatedTestDatabase(): void {}\n`,
+    );
+    expectRejectedByRule(
+      rule,
+      'tests/setup/testDatabase.ts',
+      `export function releaseDatabaseForTests(): void {}\n`,
+      'testDatabase.ts may export only useIsolatedTestDatabase.',
+    );
+    expectRejectedByRule(
+      rule,
+      'tests/integration/orders.test.ts',
+      `import { releaseDatabaseForTests } from '@/tests/setup/testDatabase';\n`,
+      'Import only useIsolatedTestDatabase from tests/setup/testDatabase.ts.',
+    );
+    expectRejectedByRule(
+      rule,
+      'tests/integration/orders.test.ts',
+      `import { createTestDatabase } from '@/tests/setup/test-database';\n`,
+      'Import only useIsolatedTestDatabase from tests/setup/testDatabase.ts.',
+    );
   });
 
-  it('keeps migration and connection test controls inside the managed setup', async () => {
+  it('keeps migration and connection test controls inside the managed setup', () => {
     const message =
       'SQLite migration and test connection infrastructure is available only from tests/setup/testDatabase.ts.';
-    await Promise.all([
-      expectRejectedByRule(
-        rule,
-        'tests/integration/orders.test.ts',
-        `import { runDatabaseMigrations } from '@/system/database/migrate';\n`,
-        message,
+    expectRejectedByRule(
+      rule,
+      'tests/integration/orders.test.ts',
+      `import { runDatabaseMigrations } from '@/system/database/migrate';\n`,
+      message,
+    );
+    expectRejectedByRule(
+      rule,
+      'tests/integration/orders.test.ts',
+      `import { installDatabaseForTests } from '@/system/database/connection';\n`,
+      message,
+    );
+    expectRejectedByRule(
+      rule,
+      'tests/integration/orders.test.ts',
+      sourceLines(
+        `import * as connection from '@/system/database/connection';`,
+        'connection.installDatabaseForTests(database);',
       ),
-      expectRejectedByRule(
-        rule,
-        'tests/integration/orders.test.ts',
-        `import { installDatabaseForTests } from '@/system/database/connection';\n`,
-        message,
-      ),
-      expectRejectedByRule(
-        rule,
-        'tests/integration/orders.test.ts',
-        sourceLines(
-          `import * as connection from '@/system/database/connection';`,
-          'connection.installDatabaseForTests(database);',
-        ),
-        message,
-      ),
-      expectRejectedByRule(
-        rule,
-        'tests/unit/orders.test.ts',
-        `import { useIsolatedTestDatabase } from '@/tests/setup/testDatabase';\n`,
-        'Unit tests must not import tests/setup/testDatabase.ts.',
-      ),
-    ]);
+      message,
+    );
+    expectRejectedByRule(
+      rule,
+      'tests/unit/orders.test.ts',
+      `import { useIsolatedTestDatabase } from '@/tests/setup/testDatabase';\n`,
+      'Unit tests must not import tests/setup/testDatabase.ts.',
+    );
   });
 
-  it('rejects concurrent Bun tests only when the managed hook is active', async () => {
+  it('rejects concurrent Bun tests only when the managed hook is active', () => {
     const message =
       'Concurrent Bun tests are not allowed in files that use useIsolatedTestDatabase.';
-    await Promise.all([
-      expectRejectedByRule(
-        rule,
-        'tests/integration/orders.test.ts',
-        sourceLines(
-          `import { test as scenario } from 'bun:test';`,
-          `import { useIsolatedTestDatabase } from '@/tests/setup/testDatabase';`,
-          'useIsolatedTestDatabase(import.meta.path);',
-          `scenario.concurrent('x', () => {});`,
-        ),
-        message,
+    expectRejectedByRule(
+      rule,
+      'tests/integration/orders.test.ts',
+      sourceLines(
+        `import { test as scenario } from 'bun:test';`,
+        `import { useIsolatedTestDatabase } from '@/tests/setup/testDatabase';`,
+        'useIsolatedTestDatabase(import.meta.path);',
+        `scenario.concurrent('x', () => {});`,
       ),
-      expectRejectedByRule(
-        rule,
-        'tests/integration/orders.test.ts',
-        sourceLines(
-          `import * as bunTest from 'bun:test';`,
-          `import { useIsolatedTestDatabase } from '@/tests/setup/testDatabase';`,
-          'useIsolatedTestDatabase(import.meta.path);',
-          `bunTest.describe.concurrent('x', () => {});`,
-        ),
-        message,
+      message,
+    );
+    expectRejectedByRule(
+      rule,
+      'tests/integration/orders.test.ts',
+      sourceLines(
+        `import * as bunTest from 'bun:test';`,
+        `import { useIsolatedTestDatabase } from '@/tests/setup/testDatabase';`,
+        'useIsolatedTestDatabase(import.meta.path);',
+        `bunTest.describe.concurrent('x', () => {});`,
       ),
-      expectAllowedByRule(
-        rule,
-        'tests/unit/math.test.ts',
-        sourceLines(`import { test } from 'bun:test';`, `test.concurrent('x', () => {});`),
-      ),
-    ]);
+      message,
+    );
+    expectAllowedByRule(
+      rule,
+      'tests/unit/math.test.ts',
+      sourceLines(`import { test } from 'bun:test';`, `test('x', () => {});`),
+    );
   });
 });
-
-type OxlintResult = {
-  output: string;
-  status: number;
-};

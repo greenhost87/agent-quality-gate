@@ -4,6 +4,7 @@ import type { Stats } from 'node:fs';
 import { write } from 'bun';
 
 import { pathExists, readBytesFileSync } from '../process/files/files.js';
+import { managedSyntaxHash } from './managed-code/managed-code.js';
 import { contentHash } from './parse-preset-manifest.js';
 import type {
   ManagedFileMismatch,
@@ -105,39 +106,45 @@ function exampleRelativePath(presetName: string, destination: string): string {
   return `.aqg/${presetName}/${destination}`;
 }
 
-async function resolveExpectedHash(
-  file: ResolvedManagedFile,
-): Promise<{ expectedHash: string } | { error: string }> {
-  if (file.contentHash !== undefined) {
-    return { expectedHash: file.contentHash };
-  }
-  if (!(await pathExists(file.absoluteSource))) {
-    return { error: `missing preset source ${file.absoluteSource}` };
-  }
-  return { expectedHash: contentHash(readBytesFileSync(file.absoluteSource)) };
+// This matcher is scoped to one file and one verification. A formatted example and
+// an identical destination share one parse. Source presets have no precomputed hashes.
+function contentMatcher(file: ResolvedManagedFile, hash: string, source?: Uint8Array) {
+  let syntaxHash = file.syntaxHash;
+  let formattedHash: string | undefined;
+  return (bytes: Uint8Array) => {
+    const actual = contentHash(bytes);
+    if (actual === hash || actual === formattedHash) return true;
+    if (syntaxHash === undefined && source)
+      syntaxHash = managedSyntaxHash(file.destination, source);
+    if (syntaxHash === undefined || managedSyntaxHash(file.destination, bytes) !== syntaxHash)
+      return false;
+    formattedHash = actual;
+    return true;
+  };
 }
 
 async function refreshExample(
   projectRoot: string,
   file: ResolvedManagedFile,
-  expectedHash: string,
   examplePath: string,
-): Promise<string | undefined> {
-  const exampleAbsolute = resolve(projectRoot, examplePath);
-  if (await pathExists(exampleAbsolute)) {
-    if (contentHash(readBytesFileSync(exampleAbsolute)) === expectedHash) {
-      return undefined;
-    }
-  }
+): Promise<{ matches: (bytes: Uint8Array) => boolean } | { error: string }> {
+  const example = resolve(projectRoot, examplePath);
+  const existing = (await pathExists(example)) ? readBytesFileSync(example) : undefined;
+  const packaged =
+    file.contentHash === undefined ? undefined : contentMatcher(file, file.contentHash);
+  if (packaged && existing && packaged(existing)) return { matches: packaged };
+
   if (!(await pathExists(file.absoluteSource))) {
-    return `missing preset source ${file.absoluteSource}`;
+    return { error: 'missing preset source for ' + file.destination };
   }
-  const sourceBytes = readBytesFileSync(file.absoluteSource);
-  if (contentHash(sourceBytes) !== expectedHash) {
-    return `preset source hash mismatch for ${file.destination}`;
+  const bytes = readBytesFileSync(file.absoluteSource);
+  const hash = contentHash(bytes);
+  if (file.contentHash !== undefined && hash !== file.contentHash) {
+    return { error: 'preset source hash mismatch for ' + file.destination };
   }
-  await writeAtomically(exampleAbsolute, sourceBytes);
-  return undefined;
+  const matches = packaged ?? contentMatcher(file, hash, bytes);
+  if (packaged || !existing || !matches(existing)) await writeAtomically(example, bytes);
+  return { matches };
 }
 
 async function checkOneFile(
@@ -155,16 +162,9 @@ async function checkOneFile(
     return { error: parentError };
   }
 
-  const expected = await resolveExpectedHash(file);
-  if ('error' in expected) {
-    return expected;
-  }
-  const { expectedHash } = expected;
   const examplePath = exampleRelativePath(file.presetName, file.destination);
-  const exampleError = await refreshExample(projectRoot, file, expectedHash, examplePath);
-  if (exampleError !== undefined) {
-    return { error: exampleError };
-  }
+  const reference = await refreshExample(projectRoot, file, examplePath);
+  if ('error' in reference) return reference;
 
   if (file.exampleOnly === true) {
     return undefined;
@@ -188,9 +188,7 @@ async function checkOneFile(
     return { error: refusal };
   }
 
-  if (contentHash(readBytesFileSync(destinationAbsolute)) === expectedHash) {
-    return undefined;
-  }
+  if (reference.matches(readBytesFileSync(destinationAbsolute))) return undefined;
   return {
     destination: file.destination,
     presetName: file.presetName,
@@ -199,7 +197,7 @@ async function checkOneFile(
   };
 }
 
-/** Compare managed destinations to preset content hashes. Never writes destinations; refreshes examples under `.aqg/<preset>/`. */
+/** Check managed destinations against verified preset content. Never writes destinations; refreshes examples under `.aqg/<preset>/`. */
 export async function verifyManagedPresetFiles(
   projectRoot: string,
   files: readonly ResolvedManagedFile[],

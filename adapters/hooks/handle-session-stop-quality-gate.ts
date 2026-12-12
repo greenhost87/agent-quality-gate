@@ -1,13 +1,13 @@
+import { createHash } from 'node:crypto';
 import {
   findProjectForCwd,
   readGlobalQualityGateConfig,
 } from '#system/config/global-config/global-config.js';
 import {
   decideFollowUp,
-  executeQualityGateForCwd,
   followUpForSettledResult,
 } from '#system/gate/quality-gate-run/quality-gate-run.js';
-import type { RegisterQualityGateOptions } from '#system/gate/quality-gate-run/quality-gate-run.js';
+import { executeAdapterGate, type AdapterGateOptions } from './adapter-gate.js';
 
 import {
   readStopSessionAttempts,
@@ -18,7 +18,7 @@ import type { StopSessionHarness } from './stop-session-attempts.js';
 
 export async function handleSessionStopQualityGate<TOutput extends object>(
   input: SessionStopQualityGateInput,
-  options: RegisterQualityGateOptions,
+  options: AdapterGateOptions,
   context: SessionStopQualityGateContext<TOutput>,
 ): Promise<TOutput | Record<string, never>> {
   const config = await readGlobalQualityGateConfig(options.configPath);
@@ -30,7 +30,16 @@ export async function handleSessionStopQualityGate<TOutput extends object>(
     return {};
   }
   const followUp = await followUpForSettledResult(
-    await executeQualityGateForCwd(input.cwd, options, config),
+    await executeAdapterGate(
+      input.cwd,
+      {
+        ...options,
+        sessionHash: createHash('sha256')
+          .update(context.harness + ' ' + input.session_id)
+          .digest('hex'),
+      },
+      config,
+    ),
   );
   if (followUp === undefined) {
     resetStopSessionAttempts(context.harness, input.session_id);
@@ -59,7 +68,4 @@ export type SessionStopQualityGateContext<TOutput extends object> = {
 export type SessionStopQualityGateHandler<
   TInput extends SessionStopQualityGateInput,
   TOutput extends object,
-> = (
-  input: TInput,
-  options?: RegisterQualityGateOptions,
-) => Promise<TOutput | Record<string, never>>;
+> = (input: TInput, options?: AdapterGateOptions) => Promise<TOutput | Record<string, never>>;

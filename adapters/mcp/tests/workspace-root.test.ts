@@ -1,23 +1,18 @@
-import { mkdir } from 'node:fs/promises';
-
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'bun:test';
 
 import { canonicalizePath } from '#system/process/files/paths.js';
-import { createTempYamlConfig, projectConfig } from '#system/tests/support/config-fixtures.js';
+import { agentQualityGateHome } from '#system/config/agent-quality-gate-home.js';
+import { writeYamlConfig, projectConfig } from '#system/tests/support/config-fixtures.js';
+import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.js';
 import { resolveMcpWorkspaceRoot, type McpRootsClient } from '../workspace-root.js';
-import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.js';
 
-const { makeTempDirectory } = useTrackedTempDirectories();
+useIsolatedAgentQualityGateHome();
 
 async function writeConfig(projectRoot: string): Promise<string> {
-  return createTempYamlConfig(
-    makeTempDirectory,
-    'quality-gate-mcp-workspace-root-config-',
-    projectConfig(projectRoot),
-  );
+  return writeYamlConfig(agentQualityGateHome(), projectConfig(projectRoot));
 }
 
 function createClient(options: CreateClientOptions): McpRootsClient {
@@ -32,7 +27,7 @@ function createClient(options: CreateClientOptions): McpRootsClient {
 
 describe('resolveMcpWorkspaceRoot', () => {
   it('uses host cwd when Roots are unavailable', async () => {
-    const projectRoot = await makeTempDirectory('quality-gate-mcp-workspace-root-host-');
+    const projectRoot = import.meta.dir;
     const resolution = await resolveMcpWorkspaceRoot(createClient({}), {
       hostCwd: projectRoot,
       configPath: await writeConfig(projectRoot),
@@ -41,23 +36,16 @@ describe('resolveMcpWorkspaceRoot', () => {
   });
 
   it('uses process cwd when Roots are unavailable and host cwd is omitted', async () => {
-    const projectRoot = await makeTempDirectory('quality-gate-mcp-workspace-root-process-');
-    const previousCwd = process.cwd();
-    await mkdir(projectRoot, { recursive: true });
-    process.chdir(projectRoot);
-    try {
-      const resolution = await resolveMcpWorkspaceRoot(createClient({}), {
-        configPath: await writeConfig(projectRoot),
-      });
-      expect(resolution).toEqual({ root: canonicalizePath(projectRoot), source: 'pc' });
-    } finally {
-      process.chdir(previousCwd);
-    }
+    const projectRoot = process.cwd();
+    const resolution = await resolveMcpWorkspaceRoot(createClient({}), {
+      configPath: await writeConfig(projectRoot),
+    });
+    expect(resolution).toEqual({ root: canonicalizePath(projectRoot), source: 'pc' });
   });
 
   it('uses the single client Root when Roots are available', async () => {
-    const projectRoot = await makeTempDirectory('quality-gate-mcp-workspace-root-client-');
-    const other = await makeTempDirectory('quality-gate-mcp-workspace-root-other-');
+    const projectRoot = import.meta.dir;
+    const other = agentQualityGateHome();
     const resolution = await resolveMcpWorkspaceRoot(
       createClient({ roots: [pathToFileURL(projectRoot).href] }),
       {
@@ -69,9 +57,8 @@ describe('resolveMcpWorkspaceRoot', () => {
   });
 
   it('returns source without root when the candidate is not configured', async () => {
-    const parent = await makeTempDirectory('quality-gate-mcp-workspace-root-parent-');
-    const projectRoot = join(parent, 'project');
-    await mkdir(projectRoot);
+    const parent = join(import.meta.dir, '..');
+    const projectRoot = import.meta.dir;
     const resolution = await resolveMcpWorkspaceRoot(createClient({}), {
       hostCwd: parent,
       configPath: await writeConfig(projectRoot),

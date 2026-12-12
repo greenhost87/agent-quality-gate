@@ -23,6 +23,18 @@ export const noHandmadeJsonTypesBench: BenchCreateOnceRuleInput = {
         ]),
       ].join('\n'),
     },
+    {
+      name: 'hot-valibot-records',
+      filename: '/bench/system/config/records.ts',
+      cwd: '/bench',
+      code: [
+        "import { record as dict, string, unknown, type InferOutput } from 'valibot';",
+        repeat((index) => [
+          `const Schema${index} = dict(string(), unknown());`,
+          `export function read${index}(): InferOutput<typeof Schema${index}> { return {}; }`,
+        ]),
+      ].join('\n'),
+    },
   ],
 };
 

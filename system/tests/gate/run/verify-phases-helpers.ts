@@ -1,10 +1,6 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-
-import { expect } from 'bun:test';
 import * as v from 'valibot';
 
-import { executeVerify } from '#system/gate/run/execute-verify.ts';
+import { runNodeProcess } from '#system/process/run-node-tool/run-node-tool.ts';
 import type {
   NodeProcessRunOptions,
   ToolRunner,
@@ -13,24 +9,6 @@ import type {
 import { readJsonFile, readTextFile } from '#system/process/files/files.ts';
 import { checkResultFromOxlintToolRun } from '#system/gate/run/verify-tool-run.ts';
 import { EXECUTE_VERIFY_FIXTURE_ENTRIES } from '#system/tests/support/execute-verify-fixture.ts';
-
-export async function combinedRunFailure(
-  projectRoot: string,
-  message: string,
-): Promise<string | undefined> {
-  try {
-    await executeVerify(fixtureVerifyRequest(projectRoot), async (options) => {
-      await Promise.resolve();
-      if (options.name === 'fallow' && fallowPhase(options.args) === 'combined') {
-        throw new Error(message);
-      }
-      return emptyToolResult(options.args, options.name);
-    });
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-  return undefined;
-}
 
 export function fixtureVerifyRequest(projectRoot: string) {
   return {
@@ -160,6 +138,10 @@ export function stubVerifyTools(handlers: {
     return emptyToolResult(options.args, options.name);
   };
 }
+
+/** Run only the analyzer whose integration is under test. */
+export const onlyOxlint = stubVerifyTools({ oxlint: runNodeProcess });
+export const onlyFallow = stubVerifyTools({ fallow: runNodeProcess });
 
 export function emptyToolResult(args: readonly string[] = [], name = 'fallow') {
   if (name === 'oxlint') {
@@ -324,19 +306,6 @@ export async function fallowConfigRules(args: readonly string[]): Promise<Fallow
     throw new Error(`fallow config ${configPath} has no rules object`);
   }
   return rules;
-}
-
-export function ephemeralConfigDirs(projectRoot: string): { fallow: string; oxlint: string } {
-  return {
-    fallow: join(projectRoot, '.aqg', 'fallow'),
-    oxlint: join(projectRoot, '.aqg', 'oxlint'),
-  };
-}
-
-/** Assert ephemeral per-tool config directories were cleaned up after verify. */
-export function expectEphemeralCleanedUp(ephemeral: { fallow: string; oxlint: string }): void {
-  expect(existsSync(ephemeral.fallow)).toBe(false);
-  expect(existsSync(ephemeral.oxlint)).toBe(false);
 }
 
 /** Read the `--config` argument value of a tool call, if present. */

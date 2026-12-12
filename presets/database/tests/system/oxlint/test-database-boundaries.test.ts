@@ -1,20 +1,19 @@
 import { expect, test } from 'bun:test';
-import { runOxlintFixture } from './run-oxlint.ts';
+import { runRule } from './run-rule.ts';
 
 const rule = 'database/test-database-boundaries';
 
 async function expectRejected(fixture: string, entry: string, ...messages: string[]) {
-  const result = await runOxlintFixture(`test-database-boundaries/invalid/${fixture}`, entry, rule);
-  expect(result.status).not.toBe(0);
+  const result = await runRule(`test-database-boundaries/invalid/${fixture}`, entry, rule);
+
   for (const message of messages) {
-    expect(result.output).toContain(message);
+    expect(result).toContain(message);
   }
 }
 
 async function expectAllowed(fixture: string, entry: string) {
-  const result = await runOxlintFixture(`test-database-boundaries/valid/${fixture}`, entry, rule);
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+  const result = await runRule(`test-database-boundaries/valid/${fixture}`, entry, rule);
+  expect(result).toEqual([]);
 }
 
 test('test database boundaries allow infrastructure imports only in the exact managed setup', async () => {
@@ -53,14 +52,13 @@ test('test database boundaries reject test infrastructure imports and containers
 });
 
 test('test database boundaries allow only useIsolatedTestDatabase as the managed export and import', async () => {
-  const exportResult = await runOxlintFixture(
+  const exportResult = await runRule(
     'test-database-boundaries/invalid/invalid-exports',
     'tests/setup/testDatabase.ts',
     rule,
   );
-  expect(exportResult.status).not.toBe(0);
-  expect(exportResult.output).toContain('testDatabase.ts may export only useIsolatedTestDatabase.');
-  expect(exportResult.output).toContain('Generic test database query interfaces are not allowed.');
+  expect(exportResult).toContain('testDatabase.ts may export only useIsolatedTestDatabase.');
+  expect(exportResult).toContain('Generic test database query interfaces are not allowed.');
 
   await Promise.all([
     expectAllowed('valid-export', 'tests/setup/testDatabase.ts'),
@@ -74,15 +72,14 @@ test('test database boundaries allow only useIsolatedTestDatabase as the managed
 });
 
 test('test database boundaries reject unit-test setup imports and generic helpers without rejecting DML literals', async () => {
-  const result = await runOxlintFixture(
+  const result = await runRule(
     'test-database-boundaries/invalid/unit-test-setup',
     'tests/unit/users.test.ts',
     rule,
   );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain('Unit tests must not import tests/setup/testDatabase.ts.');
-  expect(result.output).toContain('Generic test database query interfaces are not allowed.');
-  expect(result.output).not.toContain('SQL DML is not allowed');
+  expect(result).toContain('Unit tests must not import tests/setup/testDatabase.ts.');
+  expect(result).toContain('Generic test database query interfaces are not allowed.');
+  expect(result.join('\n')).not.toContain('SQL DML is not allowed');
 });
 
 test('test database boundaries allow DML-looking literals in e2e files', async () => {
@@ -118,9 +115,15 @@ test('test database boundaries reject concurrent Bun tests only in managed datab
     'Concurrent Bun tests are not allowed in files that use useIsolatedTestDatabase.';
 
   await Promise.all([
-    ...(['concurrent-aliases', 'concurrent-namespace', 'concurrent-hoisted'] as const).map(
-      async (fixture) =>
-        expectRejected(fixture, 'tests/integration/orders.test.ts', concurrentMessage),
+    ...(
+      [
+        'concurrent-aliases',
+        'concurrent-namespace',
+        'concurrent-hoisted',
+        'concurrent-escaped',
+      ] as const
+    ).map(async (fixture) =>
+      expectRejected(fixture, 'tests/integration/orders.test.ts', concurrentMessage),
     ),
     expectAllowed('concurrent-unmanaged', 'tests/unit/pure.test.ts'),
   ]);

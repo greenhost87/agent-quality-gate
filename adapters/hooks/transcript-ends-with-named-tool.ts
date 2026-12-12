@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 
-import { contentHasNamedTool } from './content-has-named-tool.js';
+import { AssistantContentSchema, contentHasNamedTool } from './content-has-named-tool.js';
 import { readTextFileSync } from '#system/process/files/files.js';
 
 const TOOL_USE_TYPE = 'tool_use';
@@ -8,11 +8,11 @@ const TOOL_USE_TYPE = 'tool_use';
 const AssistantRowSchema = v.looseObject({
   role: v.optional(v.string()),
   type: v.optional(v.string()),
-  content: v.optional(v.union([v.array(v.looseObject({})), v.string()])),
+  content: AssistantContentSchema,
   message: v.optional(
     v.looseObject({
       role: v.optional(v.string()),
-      content: v.optional(v.union([v.array(v.looseObject({})), v.string()])),
+      content: AssistantContentSchema,
     }),
   ),
 });
@@ -28,11 +28,7 @@ function assistantRowHasNamedTool(
     return undefined;
   }
   const content = parsed.message?.content ?? parsed.content;
-  return contentHasNamedTool(
-    typeof content === 'string' ? undefined : content,
-    TOOL_USE_TYPE,
-    toolName,
-  );
+  return contentHasNamedTool(content, TOOL_USE_TYPE, toolName);
 }
 
 /** True when the last assistant JSONL row contains the named tool_use. Fail-open on I/O or parse issues. */

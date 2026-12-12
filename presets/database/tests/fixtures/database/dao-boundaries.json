@@ -1,0 +1,14 @@
+{
+  "categories": {
+    "correctness": "off"
+  },
+  "jsPlugins": [
+    {
+      "name": "database",
+      "specifier": "../../../oxlint/dao-boundaries.ts"
+    }
+  ],
+  "rules": {
+    "database/dao-boundaries": "error"
+  }
+}

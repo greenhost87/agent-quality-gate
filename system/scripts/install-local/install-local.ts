@@ -20,21 +20,35 @@ import {
   resolveHarnessSelection,
 } from './harnesses.js';
 import type { HarnessChoice, HarnessPresence, HarnessSelection } from './harnesses.js';
-import { downloadReleaseTarball, pinnedTarballPath } from './download-release.js';
+import { downloadReleaseTarball } from './download-release.js';
 import { installOptionalPresetsFromDirectory } from './install-optional-presets.js';
 import { parseInstallArgs, printInstallUsage } from './parse-install-args.js';
 import {
+  shellEntryCommand,
+  stopHookCommand,
   wireHooksDocument,
   wireMcpDocument,
-  writeWiredClaudeSettingsConfig,
-  writeWiredCodexConfigs,
-  writeWiredConfig,
+  applyConfigEdits,
+  prepareJsonConfig,
+  prepareCodexConfig,
+  wireClaudeSettingsDocument,
+  wireCodexHooksDocument,
+  type ConfigEdit,
 } from './wire-harnesses.js';
 
 import type { InstallArgs } from './parse-install-args.js';
 import { runRequired } from '../run-required/run-required.js';
+import {
+  assertInstallTarget,
+  installBundledPackage,
+  installPackageArchive,
+} from './install-package.js';
+import { validateStandalonePackage } from '#system/distribution/validate-package.js';
+import { standalonePackageRoot } from '#system/distribution/standalone-runtime.js';
+import { standaloneArchiveName } from '#system/distribution/platform.js';
 
 function resolveSourceRepoRoot(): string | undefined {
+  if (standalonePackageRoot() !== undefined) return undefined;
   const fromScripts = fileURLToPath(new URL('../../..', import.meta.url));
   if (existsSync(join(fromScripts, 'adapters', 'mcp', 'stdio-server.ts'))) {
     return fromScripts;
@@ -50,53 +64,6 @@ function isMissingCommandError(error: Error): boolean {
   return 'code' in error && error.code === 'ENOENT';
 }
 
-function extractReleasePackage(prefix: string, tarball: string): void {
-  rmSync(prefix, { recursive: true, force: true });
-  const extractRoot = mkdtempSync(join(tmpdir(), 'aqg-install-'));
-  try {
-    runRequired('tar', ['-xzf', tarball, '-C', extractRoot], process.cwd(), false);
-    const packageDir = join(extractRoot, 'package');
-    if (!existsSync(packageDir)) {
-      throw new Error(`release tarball did not contain package/: ${tarball}`);
-    }
-    mkdirSync(join(prefix, '..'), { recursive: true });
-    cpSync(packageDir, prefix, { recursive: true });
-  } finally {
-    rmSync(extractRoot, { recursive: true, force: true });
-  }
-}
-
-function installPackageDependencies(prefix: string): void {
-  runRequired('bun', ['install'], prefix, true);
-}
-
-function bundlePaths(prefix: string, harness: 'cursor' | 'claude' | 'codex'): CursorBundlePaths {
-  return {
-    mcpServerPath: join(prefix, 'dist', harness, 'mcp-server.js'),
-    stopHookPath: join(prefix, 'dist', harness, 'stop-hook.js'),
-  };
-}
-
-function assertInstalledLayout(prefix: string): void {
-  const required = [
-    join(prefix, 'package.json'),
-    join(prefix, 'dist', 'extensions', 'pi.js'),
-    join(prefix, 'dist', 'extensions', 'verify.js'),
-    join(prefix, 'dist', 'cursor', 'mcp-server.js'),
-    join(prefix, 'dist', 'cursor', 'stop-hook.js'),
-    join(prefix, 'dist', 'claude', 'mcp-server.js'),
-    join(prefix, 'dist', 'claude', 'stop-hook.js'),
-    join(prefix, 'dist', 'codex', 'mcp-server.js'),
-    join(prefix, 'dist', 'codex', 'stop-hook.js'),
-    join(prefix, 'dist', 'install-cli.js'),
-  ];
-  for (const path of required) {
-    if (!existsSync(path)) {
-      throw new Error(`install incomplete: missing ${path}`);
-    }
-  }
-}
-
 function installPiExtension(prefix: string): void {
   const remove = runCapturedProcessSync({
     command: 'pi',
@@ -109,41 +76,45 @@ function installPiExtension(prefix: string): void {
   runRequired('pi', ['install', prefix], prefix, true);
 }
 
-async function wireCursorConfigs(mcpServerPath: string, stopHookPath: string): Promise<void> {
-  const cursorHome = cursorHomePath();
-  await writeWiredConfig(join(cursorHome, 'mcp.json'), mcpServerPath, wireMcpDocument);
-  await writeWiredConfig(join(cursorHome, 'hooks.json'), stopHookPath, wireHooksDocument);
-  process.stdout.write(`Wrote Cursor MCP config: ${join(cursorHome, 'mcp.json')}\n`);
-  process.stdout.write(`Wrote Cursor hooks config: ${join(cursorHome, 'hooks.json')}\n`);
+async function prepareHarnessConfigs(binary: string, wired: HarnessSelection, subagents = false) {
+  const edits: ConfigEdit[] = [];
+  if (wired.wireCursor) {
+    edits.push(
+      await prepareJsonConfig(join(cursorHomePath(), 'mcp.json'), (doc) =>
+        wireMcpDocument(doc, binary),
+      ),
+      await prepareJsonConfig(join(cursorHomePath(), 'hooks.json'), (doc) =>
+        wireHooksDocument(doc, binary),
+      ),
+    );
+  }
+  if (wired.wireClaude) {
+    edits.push(
+      await prepareJsonConfig(join(homedir(), '.claude.json'), (doc) =>
+        wireMcpDocument(doc, binary),
+      ),
+      await prepareJsonConfig(join(claudeHomePath(), 'settings.json'), (doc) =>
+        wireClaudeSettingsDocument(doc, binary, subagents),
+      ),
+    );
+  }
+  if (wired.wireCodex) {
+    edits.push(
+      await prepareCodexConfig(join(codexHomePath(), 'config.toml'), binary),
+      await prepareJsonConfig(join(codexHomePath(), 'hooks.json'), (doc) =>
+        wireCodexHooksDocument(doc, binary, subagents),
+      ),
+    );
+  }
+  return edits;
 }
 
-async function wireClaudeConfigs(mcpServerPath: string, stopHookPath: string): Promise<void> {
-  const claudeJsonPath = join(homedir(), '.claude.json');
-  const settingsPath = join(claudeHomePath(), 'settings.json');
-  await writeWiredConfig(claudeJsonPath, mcpServerPath, wireMcpDocument);
-  await writeWiredClaudeSettingsConfig(settingsPath, stopHookPath);
-  process.stdout.write(`Wrote Claude MCP config: ${claudeJsonPath}\n`);
-  process.stdout.write(`Wrote Claude settings: ${settingsPath}\n`);
-}
-
-async function wireCodexConfigs(mcpServerPath: string, stopHookPath: string): Promise<void> {
-  const codexHome = codexHomePath();
-  const configPath = join(codexHome, 'config.toml');
-  const hooksPath = join(codexHome, 'hooks.json');
-  await writeWiredCodexConfigs(configPath, hooksPath, mcpServerPath, stopHookPath);
-  process.stdout.write(`Wrote Codex MCP config: ${configPath}\n`);
-  process.stdout.write(`Wrote Codex hooks config: ${hooksPath}\n`);
-}
-
-function skipBundleWiring(
-  label: string,
-  mcpLabel: string,
-  hookLabel: string,
-  paths: CursorBundlePaths,
-): void {
-  process.stdout.write(`Skipping ${label}\n`);
-  process.stdout.write(`${mcpLabel}: bun ${paths.mcpServerPath}\n`);
-  process.stdout.write(`${hookLabel}: bun ${paths.stopHookPath}\n`);
+function skipBundleWiring(label: 'Cursor' | 'Claude' | 'Codex', binary: string): void {
+  const server = shellEntryCommand(binary, ['mcp']);
+  const hook = stopHookCommand(binary, label.toLowerCase());
+  process.stdout.write(`Skipping ${label} config wiring\n`);
+  process.stdout.write(`${label} MCP: ${server}\n`);
+  process.stdout.write(`${label} stop hook: ${hook}\n`);
 }
 
 function reportMissingHomes(selected: HarnessSelection, presence: HarnessPresence): void {
@@ -165,7 +136,10 @@ async function wireSelectedHarnesses(
   prefix: string,
   selected: HarnessSelection,
   wired: HarnessSelection,
+  edits: ConfigEdit[],
 ): Promise<void> {
+  await applyConfigEdits(edits);
+  for (const edit of edits) process.stdout.write('Configured ' + edit.path + '\n');
   if (wired.wirePi) {
     process.stdout.write(`Registering Pi extension from ${prefix}\n`);
     installPiExtension(prefix);
@@ -173,25 +147,17 @@ async function wireSelectedHarnesses(
     process.stdout.write('Skipping Pi registration\n');
   }
 
-  const cursorPaths = bundlePaths(prefix, 'cursor');
-  if (wired.wireCursor) {
-    await wireCursorConfigs(cursorPaths.mcpServerPath, cursorPaths.stopHookPath);
-  } else if (!selected.wireCursor) {
-    skipBundleWiring('Cursor config wiring', 'Cursor MCP', 'Cursor stop hook', cursorPaths);
+  const binary = join(prefix, 'aqg');
+  if (!selected.wireCursor) {
+    skipBundleWiring('Cursor', binary);
   }
 
-  const claudePaths = bundlePaths(prefix, 'claude');
-  if (wired.wireClaude) {
-    await wireClaudeConfigs(claudePaths.mcpServerPath, claudePaths.stopHookPath);
-  } else if (!selected.wireClaude) {
-    skipBundleWiring('Claude config wiring', 'Claude MCP', 'Claude stop hook', claudePaths);
+  if (!selected.wireClaude) {
+    skipBundleWiring('Claude', binary);
   }
 
-  const codexPaths = bundlePaths(prefix, 'codex');
-  if (wired.wireCodex) {
-    await wireCodexConfigs(codexPaths.mcpServerPath, codexPaths.stopHookPath);
-  } else if (!selected.wireCodex) {
-    skipBundleWiring('Codex config wiring', 'Codex MCP', 'Codex stop hook', codexPaths);
+  if (!selected.wireCodex) {
+    skipBundleWiring('Codex', binary);
   }
 }
 
@@ -222,11 +188,11 @@ async function installReleasePackage(
   localBuild: boolean,
   version: string | undefined,
 ): Promise<void> {
+  await assertInstallTarget(prefix);
   const acquired = await acquireTarball(localBuild, version);
   try {
     process.stdout.write(`Installing release package to ${prefix}\n`);
-    extractReleasePackage(prefix, acquired.tarball);
-    installPackageDependencies(prefix);
+    await installPackageArchive(prefix, acquired.tarball);
   } finally {
     if (acquired.cleanupDir !== undefined) {
       rmSync(acquired.cleanupDir, { recursive: true, force: true });
@@ -248,8 +214,9 @@ function runLocalBuildPreflight(repoRoot: string): void {
 function buildLocalReleaseTarball(repoRoot: string): string {
   process.stdout.write(`Building local release package from ${repoRoot}\n`);
   runLocalBuildPreflight(repoRoot);
-  runRequired('bun', ['./system/scripts/build-release/build-release-package.ts'], repoRoot, true);
-  const tarball = pinnedTarballPath(join(repoRoot, 'artifacts'), packageJson.version);
+  runRequired('bun', ['run', 'test:release'], repoRoot, true);
+  runRequired('bun', ['./system/scripts/build-release/build-standalone.ts'], repoRoot, true);
+  const tarball = join(repoRoot, 'artifacts', standaloneArchiveName(packageJson.version));
   if (!existsSync(tarball)) {
     throw new Error(`release tarball not found: ${tarball}`);
   }
@@ -273,8 +240,13 @@ async function acquireTarball(
       ? 'Downloading latest GitHub Release tarball\n'
       : `Downloading GitHub Release tarball for ${version}\n`,
   );
-  const tarball = await downloadReleaseTarball(version, downloadDir);
-  return { tarball, cleanupDir: downloadDir };
+  try {
+    const tarball = await downloadReleaseTarball(version, downloadDir);
+    return { tarball, cleanupDir: downloadDir };
+  } catch (error) {
+    rmSync(downloadDir, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 async function syncOptionalPresetsFromCheckout(skipPresets: boolean): Promise<void> {
@@ -298,9 +270,9 @@ async function syncOptionalPresetsFromCheckout(skipPresets: boolean): Promise<vo
   }
 }
 
-async function main(): Promise<void> {
+export async function runInstall(argv: readonly string[]): Promise<void> {
   const defaultPrefix = join(agentQualityGateHome(), 'install');
-  const parsed = parseInstallArgs(process.argv.slice(2), defaultPrefix);
+  const parsed = parseInstallArgs(argv, defaultPrefix);
   if (parsed === 'help') {
     printInstallUsage();
     return;
@@ -308,11 +280,23 @@ async function main(): Promise<void> {
 
   const { prefix, version, localBuild, wireOnly, skipPresets } = parsed;
   const { selected, wired } = await resolveSelectedHarness(parsed);
-  if (!wireOnly) {
-    await installReleasePackage(prefix, localBuild, version);
+  const edits = await prepareHarnessConfigs(join(prefix, 'aqg'), wired, parsed.subagents);
+  if (wireOnly) {
+    await validateStandalonePackage(prefix);
+  } else {
+    const bundledRoot = standalonePackageRoot();
+    if (bundledRoot !== undefined && version === undefined && !localBuild) {
+      await installBundledPackage(prefix, bundledRoot);
+    } else {
+      await installReleasePackage(prefix, localBuild, version);
+    }
   }
-  assertInstalledLayout(prefix);
-  await wireSelectedHarnesses(prefix, selected, wired);
+  const configPath = join(agentQualityGateHome(), 'config.yaml');
+  if (!existsSync(configPath)) {
+    mkdirSync(agentQualityGateHome(), { recursive: true });
+    cpSync(join(prefix, 'dist', 'configs', 'global-config.yaml'), configPath);
+  }
+  await wireSelectedHarnesses(prefix, selected, wired, edits);
   await syncOptionalPresetsFromCheckout(skipPresets);
   const topLevel = readdirSync(prefix);
   process.stdout.write(
@@ -320,14 +304,11 @@ async function main(): Promise<void> {
   );
 }
 
-try {
-  await main();
-} catch (error) {
-  reportCommandError('install', error instanceof Error ? error : String(error));
-  process.exitCode = 1;
+if (import.meta.main) {
+  try {
+    await runInstall(process.argv.slice(2));
+  } catch (error) {
+    reportCommandError('install', error instanceof Error ? error : String(error));
+    process.exitCode = 1;
+  }
 }
-
-export type CursorBundlePaths = {
-  mcpServerPath: string;
-  stopHookPath: string;
-};

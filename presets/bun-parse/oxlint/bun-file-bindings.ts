@@ -47,6 +47,7 @@ function isImportedBunFileCall(
   node: ESTree.CallExpression,
   factories: ReadonlySet<Variable>,
 ): boolean {
+  if (factories.size === 0) return false;
   const callee = unwrapExpression(node.callee);
   if (callee.type !== 'Identifier') {
     return false;
@@ -129,6 +130,7 @@ export function isConstBunFileBinding(
   identifier: ESTree.Node,
   bindings: BunFileBindings,
 ): boolean {
+  if (bindings.files.size === 0) return false;
   const variable = identifierVariable(context, identifier);
   return variable != null && bindings.files.has(variable);
 }

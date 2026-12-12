@@ -1,9 +1,12 @@
 import { isAbsolute } from 'node:path';
 import * as v from 'valibot';
 
-import { applyConfiguredRule } from 'agent-quality-gate/shared/oxlint';
-import type { OxlintRuleSetting } from 'agent-quality-gate/shared/oxlint';
-import type { CheckHint, Diagnostic } from 'agent-quality-gate/shared/verify';
+import {
+  applyConfiguredRule,
+  type OxlintRuleSetting,
+  type CheckHint,
+  type Diagnostic,
+} from 'agent-quality-gate/shared/preset';
 
 function canonicalExternalOrigin(value: string): boolean {
   try {

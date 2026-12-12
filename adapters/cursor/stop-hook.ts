@@ -7,10 +7,9 @@ import {
 import { isConfiguredWorkspaceRoot } from '#system/config/linked-checkout/linked-checkout.js';
 import {
   decideFollowUp,
-  executeQualityGateForCwd,
   followUpForSettledResult,
 } from '#system/gate/quality-gate-run/quality-gate-run.js';
-import type { RegisterQualityGateOptions } from '#system/gate/quality-gate-run/quality-gate-run.js';
+import { executeAdapterGate, type AdapterGateOptions } from '../hooks/adapter-gate.js';
 import { canonicalizePath } from '#system/process/files/paths.js';
 import { runStdinJsonHook } from '../hooks/stdin-json-hook.js';
 
@@ -36,7 +35,7 @@ export function parseCursorStopInput(value: object): CursorStopHookInput | undef
 
 export async function selectWorkspaceCwd(
   workspaceRoots: readonly string[],
-  options: RegisterQualityGateOptions = {},
+  options: AdapterGateOptions = {},
   loadedConfig?: GlobalQualityGateConfig,
 ): Promise<string | undefined> {
   const workspaceRootInput = workspaceRoots[0];
@@ -50,7 +49,7 @@ export async function selectWorkspaceCwd(
 
 export async function handleCursorStop(
   input: CursorStopHookInput,
-  options: RegisterQualityGateOptions = {},
+  options: AdapterGateOptions = {},
 ): Promise<CursorStopHookOutput> {
   if (input.status !== 'completed') {
     return {};
@@ -66,9 +65,7 @@ export async function handleCursorStop(
   ) {
     return {};
   }
-  const followUp = await followUpForSettledResult(
-    await executeQualityGateForCwd(cwd, options, config),
-  );
+  const followUp = await followUpForSettledResult(await executeAdapterGate(cwd, options, config));
   const decision = decideFollowUp(followUp, input.loop_count ?? 0);
   if (decision.action === 'none') {
     return {};

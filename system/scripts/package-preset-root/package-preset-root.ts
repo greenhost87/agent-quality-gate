@@ -2,36 +2,13 @@ import { existsSync } from 'node:fs';
 import { cp, mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-import { contentHash } from '#system/presets/parse-preset-manifest.js';
+import { managedSyntaxHash } from '#system/presets/managed-code/managed-code.js';
 import type { PresetManagedFile, PresetManifest } from '#system/presets/preset-contract.types.js';
-import { parsePresetManifest } from '#system/presets/parse-preset-manifest.js';
+import { contentHash, parsePresetManifest } from '#system/presets/parse-preset-manifest.js';
 import { pathExists, readBytesFileSync, writeTextFile } from '#system/process/files/files.js';
 import { runRequired } from '../run-required/run-required.js';
 import { packagedAssetsDirectory } from '#system/config/packaged-assets/packaged-assets.js';
 import { withPackageResolutionAt } from '../source-package-resolution/source-package-resolution.js';
-
-function buildEsmBundle(
-  entry: string,
-  output: string,
-  cwd: string,
-  externalPackages: 'all' | readonly string[],
-  target: 'bun' | 'node' = 'bun',
-  minify = false,
-): void {
-  const args = ['build', '--target', target, '--format', 'esm'];
-  if (minify) {
-    args.push('--minify');
-  }
-  if (externalPackages === 'all') {
-    args.push('--packages', 'external');
-  } else {
-    for (const external of externalPackages) {
-      args.push('--external', external);
-    }
-  }
-  args.push(entry, '--outfile', output);
-  runRequired('bun', args, cwd, true);
-}
 
 type PresetBundleKind = 'check' | 'oxlint-plugin';
 
@@ -42,16 +19,18 @@ function buildPresetModuleBundle(
   kind: PresetBundleKind,
 ): void {
   const isOxlintPlugin = kind === 'oxlint-plugin';
-  // Plugins run outside Bun and bundle shared AQG modules; checks bundle AQG modules and
-  // retain TypeScript's lib.*.d.ts files for semantic analysis.
-  buildEsmBundle(
-    entry,
-    output,
-    cwd,
-    isOxlintPlugin ? ['@oxlint/plugins', 'oxc-parser'] : ['typescript'],
+  // Oxlint loads plugins in its own runtime. Checks run in Bun.
+  const args = [
+    'build',
+    '--target',
     isOxlintPlugin ? 'node' : 'bun',
-    isOxlintPlugin,
-  );
+    '--format',
+    'esm',
+    '--minify',
+  ];
+  if (isOxlintPlugin) args.push('--external', '@oxlint/plugins', '--external', 'oxc-parser');
+  else args.push('--define', 'AQG_MANAGED_TOOLS=true');
+  runRequired('bun', [...args, entry, '--outfile', output], cwd, true);
 }
 
 /** Bundle a TypeScript Oxlint plugin entry to ESM JS (same externals as baseline release). */
@@ -135,17 +114,19 @@ async function packageOxlintPlugins(
 }
 
 function packageManagedFiles(
-  sourceRoot: string,
+  packagedRoot: string,
   files: readonly PresetManagedFile[],
 ): PresetManagedFile[] {
   return files.map((file) => {
-    const absoluteSource = join(sourceRoot, file.source);
+    const absoluteSource = join(packagedRoot, file.source);
     if (!existsSync(absoluteSource)) {
       throw new Error(`managed preset source missing: ${absoluteSource}`);
     }
+    const bytes = readBytesFileSync(absoluteSource);
     return {
       ...file,
-      contentHash: contentHash(readBytesFileSync(absoluteSource)),
+      contentHash: contentHash(bytes),
+      syntaxHash: managedSyntaxHash(file.destination, bytes),
     };
   });
 }
@@ -169,9 +150,14 @@ export async function packagePresetRoot(
     if (existsSync(payloadSource)) {
       await cp(payloadSource, join(destinationRoot, 'payload'), { recursive: true });
     }
+    for (const { source } of sourceManifest.files) {
+      const destination = join(destinationRoot, source);
+      await mkdir(dirname(destination), { recursive: true });
+      await cp(join(sourceRoot, source), destination);
+    }
     const packagedManifest: PresetManifest = {
       ...sourceManifest,
-      files: packageManagedFiles(sourceRoot, sourceManifest.files),
+      files: packageManagedFiles(destinationRoot, sourceManifest.files),
       oxlint: await packageOxlintPlugins(sourceRoot, destinationRoot, bundleCwd, sourceManifest),
     };
     await writeTextFile(

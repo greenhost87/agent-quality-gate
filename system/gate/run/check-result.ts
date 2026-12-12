@@ -61,6 +61,7 @@ export type CheckResult = {
   failures?: readonly ExecutionFailure[];
   opaqueText?: string;
   /** Issues held back for later oxlint groups; preserved across merges. */
+  preflightFailed?: boolean;
   deferredCount?: number;
 };
 
@@ -151,6 +152,7 @@ export function mergeCheckResults(...results: readonly CheckResult[]): CheckResu
     ...(hints === undefined ? {} : { hints }),
     ...(failures.length === 0 ? {} : { failures }),
     ...(opaqueParts.length === 0 ? {} : { opaqueText: opaqueParts.join('\n') }),
+    ...(results.some((result) => result.preflightFailed) ? { preflightFailed: true } : {}),
     ...(deferredTotal > 0 ? { deferredCount: deferredTotal } : {}),
   };
 }

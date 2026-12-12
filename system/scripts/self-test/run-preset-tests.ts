@@ -5,7 +5,7 @@ import { withSourcePackageResolution } from '../source-package-resolution/source
 import { resolveBunTestParallelArgs } from './bun-test-parallel.js';
 import { resolveBunTestTimeoutMs } from './bun-test-timeout.js';
 
-export function resolvePresetTestArgs(paths: readonly string[]): string[] {
+function resolvePresetTestArgs(paths: readonly string[]): string[] {
   return [
     'test',
     ...resolveBunTestParallelArgs(),

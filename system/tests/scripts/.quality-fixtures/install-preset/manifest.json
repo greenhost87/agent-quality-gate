@@ -1,0 +1,10 @@
+{
+  "name": "demo-oxlint",
+  "requires": [],
+  "files": [{ "source": "helper.ts", "destination": "system/config/helper.ts" }],
+  "dependencies": [],
+  "oxlint": {
+    "plugins": [{ "name": "demo-oxlint", "specifier": "plugin.ts" }],
+    "rules": { "demo-oxlint/example": "error" }
+  }
+}

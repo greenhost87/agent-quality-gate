@@ -1,3 +1,4 @@
+import { assertReleaseMajor } from '#system/distribution/platform.js';
 import { resolve } from 'node:path';
 
 import { createCli, parseCli } from '#system/process/command/command.js';
@@ -17,10 +18,10 @@ export function parseInstallArgs(
 ): ParseInstallArgsResult {
   const program = createCli('install')
     .description(
-      'Install agent-quality-gate from the latest GitHub Release (default), or build from this checkout with --local-build. Wires Pi, Cursor, Claude Code, and/or Codex integrations.',
+      'Install this AQG distribution, download a release from a source checkout, or build with --local-build. Wires Pi, Cursor, Claude Code, and/or Codex integrations.',
     )
     .option('--prefix <path>', 'Install prefix', defaultPrefix)
-    .option('--version <ver>', 'Install a specific release (e.g. 2.0.0); default: latest')
+    .option('--version <ver>', 'Install a specific release (e.g. 3.0.0); default: latest')
     .option(
       '--local-build',
       'Verify, test, run pack integration tests, then build from this checkout',
@@ -29,6 +30,7 @@ export function parseInstallArgs(
     .option('--pi', 'Wire Pi (alone or with --cursor/--claude/--codex)')
     .option('--cursor', 'Wire Cursor (alone or with --pi/--claude/--codex)')
     .option('--claude', 'Wire Claude Code (alone or with --pi/--cursor/--codex)')
+    .option('--subagents', 'Also wire SubagentStop for Claude Code and Codex')
     .option('--codex', 'Wire Codex (alone or with --pi/--cursor/--claude)')
     .option('--skip-presets', 'Do not install optional presets from a checkout presets/ directory');
 
@@ -45,6 +47,7 @@ export function parseInstallArgs(
     cursor?: boolean;
     claude?: boolean;
     codex?: boolean;
+    subagents?: boolean;
     skipPresets?: boolean;
   }>();
 
@@ -57,26 +60,32 @@ export function parseInstallArgs(
     piFlag: opts.pi === true,
     cursorFlag: opts.cursor === true,
     claudeFlag: opts.claude === true,
+    ...(opts.subagents ? { subagents: true } : {}),
     codexFlag: opts.codex === true,
   };
   assertCompatibleArgs(args);
+  if (args.version !== undefined) assertReleaseMajor(args.version);
   return args;
 }
 
 const DEFAULT_PREFIX_HELP = '~/' + '.agent-quality-gate/install';
 
-export const INSTALL_USAGE = `Usage: bun ./system/install/cli.ts [options]
+export const INSTALL_USAGE = `Usage: aqg install [options]
+       bun ./system/install/cli.ts [options]
 
-Install agent-quality-gate from the latest GitHub Release (default), or build
-from this checkout with --local-build. Wires Pi, Cursor, Claude Code, and/or Codex integrations.
+Install AQG and fetch missing Fallow, Oxlint and tsrs versions from npm
+and agent-ui-inventory from GitHub Releases.
+From a source checkout, download the latest
+GitHub Release, or build with --local-build. Wires Pi, Cursor, Claude Code, and/or Codex integrations.
 
 Options:
   --prefix <path>   Install prefix (default: ${DEFAULT_PREFIX_HELP})
-  --version <ver>   Install a specific release (e.g. 2.0.0); default: latest
+  --version <ver>   Download and install a specific release (e.g. 3.0.0)
   --local-build     Verify, test, run pack integration tests, then build from this checkout
   --pi              Wire Pi (alone or with --cursor/--claude/--codex)
   --cursor          Wire Cursor (alone or with --pi/--claude/--codex)
   --claude          Wire Claude Code (alone or with --pi/--cursor/--codex)
+  --subagents       Also wire SubagentStop for Claude Code and Codex
   --codex           Wire Codex (alone or with --pi/--cursor/--claude)
   --wire-only       Only wire harnesses into an existing prefix (no download)
   --skip-presets    Skip syncing optional presets from checkout presets/
@@ -101,6 +110,7 @@ export type InstallArgs = {
   cursorFlag: boolean;
   claudeFlag: boolean;
   codexFlag: boolean;
+  subagents?: boolean;
 };
 
 export type ParseInstallArgsResult = InstallArgs | 'help';

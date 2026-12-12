@@ -77,8 +77,10 @@ describe('database connection module reload', () => {
     const second = await loadConnectionModuleInstance('second');
 
     expect(first.getDatabaseGeneration()).toBe(second.getDatabaseGeneration());
-    expect(await first.sql<{ value: number }[]>`SELECT 1 AS value`).toEqual([{ value: 1 }]);
-    expect(await second.sql<{ value: number }[]>`SELECT 1 AS value`).toEqual([{ value: 1 }]);
+    const firstRows = await first.sql<{ value: number }[]>`SELECT 1 AS value`;
+    const secondRows = await second.sql<{ value: number }[]>`SELECT 1 AS value`;
+    expect([...firstRows]).toEqual([{ value: 1 }]);
+    expect([...secondRows]).toEqual([{ value: 1 }]);
   });
 
   test('closeDatabase clears shared state so only one close owns the client', async () => {
@@ -91,7 +93,8 @@ describe('database connection module reload', () => {
     await second.closeDatabase();
 
     expect(second.getDatabaseGeneration()).toBeGreaterThan(sharedGeneration);
-    expect(await second.sql<{ value: number }[]>`SELECT 1 AS value`).toEqual([{ value: 1 }]);
+    const rows = await second.sql<{ value: number }[]>`SELECT 1 AS value`;
+    expect([...rows]).toEqual([{ value: 1 }]);
   });
 
   test('does not reuse a client created for a different DATABASE_URL', async () => {
@@ -100,15 +103,17 @@ describe('database connection module reload', () => {
     const otherUrl = maintenanceDatabaseUrl(applicationUrl);
 
     const applicationGeneration = connectionModule.getDatabaseGeneration();
-    expect(
-      await connectionModule.sql<{ name: string }[]>`SELECT current_database() AS name`,
-    ).toEqual([{ name: new URL(applicationUrl).pathname.slice(1) }]);
+    const applicationRows = await connectionModule.sql<{ name: string }[]>`
+      SELECT current_database() AS name
+    `;
+    expect([...applicationRows]).toEqual([{ name: new URL(applicationUrl).pathname.slice(1) }]);
 
     setEnv('DATABASE_URL', otherUrl);
 
     expect(connectionModule.getDatabaseGeneration()).toBeGreaterThan(applicationGeneration);
-    expect(
-      await connectionModule.sql<{ name: string }[]>`SELECT current_database() AS name`,
-    ).toEqual([{ name: 'postgres' }]);
+    const maintenanceRows = await connectionModule.sql<{ name: string }[]>`
+      SELECT current_database() AS name
+    `;
+    expect([...maintenanceRows]).toEqual([{ name: 'postgres' }]);
   });
 });

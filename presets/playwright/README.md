@@ -21,7 +21,7 @@ Point `webServer.command` at a project-owned script outside `tests/` and the con
 `playwright/external-network-only` rejects interception of the application backend. By default no network substitution is allowed. Declare external provider origins in the trusted AQG configuration, not in the application repository:
 
 ```yaml
-presetConfig:
+presets:
   playwright:
     externalMockOrigins:
       - https://payments.example.com

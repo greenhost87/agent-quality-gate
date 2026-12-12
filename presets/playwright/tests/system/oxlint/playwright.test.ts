@@ -1,40 +1,35 @@
 import { expect, test } from 'bun:test';
-import { runOxlintFixture } from './run-oxlint.ts';
+import { runRule } from './run-rule.ts';
 
 const runnerRule = 'playwright/e2e-runner';
 const blackBoxRule = 'playwright/e2e-black-box';
 const configRule = 'playwright/config';
 
 async function expectRejected(fixture: string, entry: string, rule: string, message: string) {
-  const result = await runOxlintFixture(fixture, entry, rule);
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(message);
+  const result = await runRule(fixture, entry, rule);
+  expect(result).toContain(message);
 }
 
 async function expectAllowed(fixture: string, entry: string, rule: string) {
-  const result = await runOxlintFixture(fixture, entry, rule);
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+  const result = await runRule(fixture, entry, rule);
+  expect(result).toEqual([]);
 }
 
 test('Foreman-shaped visualizer e2e is rejected as a custom Playwright runner', async () => {
-  const result = await runOxlintFixture(
+  const result = await runRule(
     'e2e-runner/invalid/foreman-visualizer',
     'tests/e2e/visualizer.test.ts',
     runnerRule,
   );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain('Playwright e2e specs must be named tests/e2e/**/*.pw.ts.');
-  expect(result.output).toContain(
-    'Playwright e2e must import test from @playwright/test, not bun:test.',
-  );
-  expect(result.output).toContain(
+  expect(result).toContain('Playwright e2e specs must be named tests/e2e/**/*.pw.ts.');
+  expect(result).toContain('Playwright e2e must import test from @playwright/test, not bun:test.');
+  expect(result).toContain(
     'Playwright e2e must use the page fixture; do not call chromium.launch, firefox.launch, or webkit.launch.',
   );
-  expect(result.output).toContain(
+  expect(result).toContain(
     'Playwright e2e must not spawn the app server; declare webServer in playwright.config.ts.',
   );
-  expect(result.output).toContain(
+  expect(result).toContain(
     'Playwright e2e must not import tests/setup/testDatabase.ts; start the app through playwright.config webServer.',
   );
 });

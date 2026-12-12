@@ -1,7 +1,7 @@
 import { defineRule, type ESTree } from '@oxlint/plugins';
 
 import {
-  declarationNode,
+  forEachTopLevelFunction,
   addIdentifierDeclaratorNames,
   isFunctionLike,
   directReturnExpression,
@@ -268,31 +268,11 @@ export default defineRule({
         exportedNames = collectExportedNames(context.sourceCode.ast);
       },
       Program(program) {
-        for (const statement of program.body) {
-          const declaration = declarationNode(statement);
-          if (
-            declaration?.type === 'FunctionDeclaration' &&
-            declaration.id &&
-            !exportedNames.has(declaration.id.name) &&
-            thinForwarder(declaration, declaration.id.name)
-          ) {
-            reportThinForwarder(declaration.id, declaration.id.name);
+        forEachTopLevelFunction(program, (id, value) => {
+          if (!exportedNames.has(id.name) && thinForwarder(value, id.name)) {
+            reportThinForwarder(id, id.name);
           }
-          if (declaration?.type !== 'VariableDeclaration') {
-            continue;
-          }
-          for (const item of declaration.declarations) {
-            if (
-              item.id.type === 'Identifier' &&
-              item.init &&
-              isFunctionLike(item.init) &&
-              !exportedNames.has(item.id.name) &&
-              thinForwarder(item.init, item.id.name)
-            ) {
-              reportThinForwarder(item.id, item.id.name);
-            }
-          }
-        }
+        });
       },
       ObjectExpression(node) {
         for (const property of node.properties) {

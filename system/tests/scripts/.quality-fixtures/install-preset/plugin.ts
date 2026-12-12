@@ -1,1 +1,2 @@
-export default { meta: { name: 'demo' }, rules: {} };
+const name: string = 'demo-oxlint';
+export default { meta: { name }, rules: {} };

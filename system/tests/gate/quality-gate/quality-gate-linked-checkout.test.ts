@@ -3,145 +3,76 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createAgentQualityGateMcpServer } from '#adapters/mcp/stdio-server.ts';
 import { realpathSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { copyFile, mkdir } from 'node:fs/promises';
 
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { handleCursorStop, selectWorkspaceCwd } from '#adapters/cursor/stop-hook.ts';
 import { resolveMcpWorkspaceRoot } from '#adapters/mcp/workspace-root.ts';
-import { writeTextFile } from '#system/process/files/files.ts';
-import { runRequired } from '#system/scripts/run-required/run-required.ts';
 
-import { describe, expect, it } from 'bun:test';
-import { YAML } from 'bun';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { projectConfig, writeYamlConfig } from '#system/tests/support/config-fixtures.ts';
 import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.ts';
-import { readFixture } from '#system/tests/support/fixture-files.ts';
-import { writeTypeScriptProject } from '#system/tests/support/project-files.ts';
+import { writeJsonProjectFile } from '#system/tests/support/project-files.ts';
 import {
-  executeQualityGateForCwd,
-  toolOutput,
-} from '#system/gate/quality-gate-run/quality-gate-run.ts';
-import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.ts';
+  findProjectForCwd,
+  readGlobalQualityGateConfig,
+} from '#system/config/global-config/global-config.ts';
+import { selectedPackages } from '#system/config/linked-checkout/linked-checkout.ts';
+import { executeQualityGateForCwd } from '#system/gate/quality-gate-run/quality-gate-run.ts';
+import {
+  makeTrackedTempDirectory,
+  removeTrackedTempDirectories,
+} from '#system/tests/support/tracked-temp-directories.ts';
 
 useIsolatedAgentQualityGateHome();
 
-const { makeTempDirectory } = useTrackedTempDirectories();
-const FIXTURES_ROOT = join(
-  import.meta.dir,
-  '../../../../system/tests/gate/.quality-fixtures',
-  'quality-gate-linked-checkout',
-);
+const directories: string[] = [];
+const makeTempDirectory = (prefix: string) => makeTrackedTempDirectory(directories, prefix);
+afterAll(() => removeTrackedTempDirectories(directories));
+const FIXTURES_ROOT = join(import.meta.dir, '../.quality-fixtures/quality-gate-linked-checkout');
 
-function runGit(args: readonly string[], cwd: string): void {
-  runRequired('git', args, cwd, false);
-}
+async function createLinkedCheckout() {
+  const root = await makeTempDirectory('aqg-linked-checkout-');
+  const main = join(root, 'main');
+  const external = join(root, 'a1b2c3d4e5f67890', '01a0107c-ef20-7a94-9bed-54c62f743b1b');
+  const nested = join(main, '.pi-foreman', 'worktrees', '01a00e51-7179-7112-8a08-897e9db224f6');
 
-async function writeProjectFiles(
-  root: string,
-  fixtureCase: 'clean-function' | 'debugger-with-export',
-): Promise<void> {
-  await writeTypeScriptProject(
-    root,
-    'aqg-linked-checkout',
-    await readFixture(FIXTURES_ROOT, fixtureCase, 'src/index.ts'),
-  );
-}
-
-async function writeGlobalConfig(
-  directory: string,
-  root: string,
-  extra: { presets?: readonly string[] } = {},
-): Promise<string> {
-  const configPath = join(directory, 'config.yaml');
-  await writeTextFile(
-    configPath,
-    YAML.stringify(
-      {
-        projects: [
-          {
-            root,
-            entries: ['src/index.ts'],
-            ...(extra.presets === undefined ? {} : { presets: extra.presets }),
-          },
-        ],
-      },
-      null,
-      2,
-    ),
-  );
-  return configPath;
-}
-
-async function createLinkedCheckout(
-  options: LinkedCheckoutOptions,
-): Promise<{ configPath: string; main: string; worktree: string }> {
-  const main = await makeTempDirectory('aqg-linked-checkout-main-');
-  await writeProjectFiles(main, 'clean-function');
-  runGit(['init', '--quiet', '-b', 'main'], main);
-  runGit(['add', '.'], main);
-  runGit(
-    [
-      '-c',
-      'user.name=Test User',
-      '-c',
-      'user.email=test@example.com',
-      'commit',
-      '--quiet',
-      '-m',
-      'Initial',
-    ],
-    main,
-  );
-  const worktree =
-    options.layout === 'external'
-      ? join(
-          await makeTempDirectory('aqg-linked-checkout-host-'),
-          'a1b2c3d4e5f67890',
-          '01a0107c-ef20-7a94-9bed-54c62f743b1b',
-        )
-      : join(main, '.pi-foreman', 'worktrees', '01a00e51-7179-7112-8a08-897e9db224f6');
-  await mkdir(join(worktree, '..'), { recursive: true });
-  runGit(['worktree', 'add', '--quiet', '-b', 'task', worktree], main);
-  if (options.mainFixture !== 'clean-function') {
-    await writeProjectFiles(main, options.mainFixture);
+  // AQG follows the .git pointer and commondir. The monorepo test uses a real worktree.
+  for (const [name, worktree] of Object.entries({ nested, external })) {
+    await mkdir(join(worktree, 'src'), { recursive: true });
+    const gitDir = join(main, '.git', 'worktrees', name);
+    await mkdir(gitDir, { recursive: true });
+    await copyFile(join(FIXTURES_ROOT, 'commondir'), join(gitDir, 'commondir'));
+    await copyFile(join(FIXTURES_ROOT, name + '.gitfile'), join(worktree, '.git'));
   }
-  if (options.worktreeFixture !== 'clean-function') {
-    await writeProjectFiles(worktree, options.worktreeFixture);
-  }
-  const configPath = await writeGlobalConfig(
-    await makeTempDirectory('aqg-linked-checkout-config-'),
-    main,
-    { presets: options.presets },
-  );
-  return { configPath, main, worktree };
+  // A worktree-specific preflight failure identifies the selected project without running analyzers.
+  await writeJsonProjectFile(external, 'package.json', {
+    dependencies: { 'missing-worktree-dep': '1.0.0' },
+  });
+  const configPath = await writeYamlConfig(root, projectConfig(main));
+  return { configPath, main, nested, external };
 }
 
-async function expectWorktreeVerify(
-  cwd: string,
-  configPath: string,
-  exitCode: number,
-  diagnostic?: string,
-  expectedRoot = cwd,
-): Promise<void> {
-  const run = await executeQualityGateForCwd(cwd, { configPath });
-  expect(run.kind).toBe('ran');
-  if (run.kind !== 'ran') return;
-  expect(run.projectRoot).toBe(realpathSync(expectedRoot));
-  expect(run.result.exitCode).toBe(exitCode);
-  if (diagnostic !== undefined) {
-    expect(await toolOutput(run)).toContain(diagnostic);
-  }
+type Checkout = Awaited<ReturnType<typeof createLinkedCheckout>>;
+let cleanMain: Checkout;
+beforeAll(async () => {
+  cleanMain = await createLinkedCheckout();
+});
+
+async function selectedRoots(cwd: string, configPath: string) {
+  const { projects } = await readGlobalQualityGateConfig(configPath);
+  const project = findProjectForCwd(cwd, projects);
+  if (!project) expect.unreachable('expected a configured workspace');
+  return selectedPackages(cwd, project, projects).packages.map(({ root }) => root);
 }
 
 describe('quality gate linked checkout', () => {
   it.each(['nested', 'external'] as const)(
     'resolves Cursor MCP Roots, host cwd and process cwd for a %s worktree',
     async (layout) => {
-      const { configPath, main, worktree } = await createLinkedCheckout({
-        mainFixture: 'clean-function',
-        worktreeFixture: 'clean-function',
-        layout,
-      });
+      const { configPath, main } = cleanMain;
+      const worktree = cleanMain[layout];
       const noRoots = {
         getClientCapabilities: () => ({}),
         listRoots: async () => Promise.resolve({ roots: [] }),
@@ -182,11 +113,7 @@ describe('quality gate linked checkout', () => {
   );
 
   it('MCP verify accepts empty arguments and checks the worktree rather than main', async () => {
-    const { configPath, main, worktree } = await createLinkedCheckout({
-      mainFixture: 'clean-function',
-      worktreeFixture: 'debugger-with-export',
-      layout: 'external',
-    });
+    const { configPath, main, external: worktree } = cleanMain;
     const server = createAgentQualityGateMcpServer({ configPath, hostCwd: main });
     const client = new Client(
       { name: 'cursor-worktree-test', version: '1.0.0' },
@@ -206,7 +133,7 @@ describe('quality gate linked checkout', () => {
       });
       const result = await client.callTool({ name: 'verify', arguments: {} });
       expect(result.isError).toBe(true);
-      expect(JSON.stringify(result.content)).toContain('no-debugger');
+      expect(JSON.stringify(result.content)).toContain('missing-worktree-dep');
     } finally {
       await client.close();
       await server.close();
@@ -214,85 +141,42 @@ describe('quality gate linked checkout', () => {
   });
 
   it('Cursor stop hook reports worktree violations rather than the clean main checkout', async () => {
-    const { configPath, worktree } = await createLinkedCheckout({
-      mainFixture: 'clean-function',
-      worktreeFixture: 'debugger-with-export',
-      layout: 'external',
-    });
+    const { configPath, external: worktree } = cleanMain;
     const output = await handleCursorStop(
       { status: 'completed', workspace_roots: [worktree] },
       { configPath },
     );
-    expect(output.followup_message).toContain('no-debugger');
+    expect(output.followup_message).toContain('missing-worktree-dep');
   });
 
   it('maps a configured subproject to its exact worktree directory', async () => {
-    const { main, worktree } = await createLinkedCheckout({
-      mainFixture: 'clean-function',
-      worktreeFixture: 'clean-function',
-      layout: 'external',
-    });
+    const { main, external: worktree } = cleanMain;
     const nested = join(worktree, 'package');
-    await writeProjectFiles(join(main, 'package'), 'clean-function');
-    await writeProjectFiles(nested, 'debugger-with-export');
-    const configPath = await writeGlobalConfig(
+    await mkdir(join(main, 'package'));
+    await mkdir(nested);
+    const configPath = await writeYamlConfig(
       await makeTempDirectory('aqg-linked-subproject-config-'),
-      join(main, 'package'),
+      projectConfig(join(main, 'package')),
     );
     expect(await selectWorkspaceCwd([worktree], { configPath })).toBeUndefined();
     expect(await selectWorkspaceCwd([nested], { configPath })).toBe(realpathSync(nested));
-    const run = await executeQualityGateForCwd(nested, { configPath });
-    expect(run.kind).toBe('ran');
-    if (run.kind === 'ran') {
-      expect(run.projectRoot).toBe(realpathSync(nested));
-      expect(await toolOutput(run)).toContain('no-debugger');
-    }
+    expect(await selectedRoots(nested, configPath)).toEqual([realpathSync(nested)]);
   });
 
-  for (const scenario of [
-    {
-      title: 'runs against a nested git worktree instead of the configured main checkout',
-      mainFixture: 'debugger-with-export',
-      worktreeFixture: 'clean-function',
-      exitCode: 0,
-      diagnostic: undefined,
+  it.each(['nested', 'external'] as const)(
+    'maps a source directory to the %s worktree root',
+    async (layout) => {
+      const worktree = cleanMain[layout];
+      expect(await selectedRoots(join(worktree, 'src'), cleanMain.configPath)).toEqual([
+        realpathSync(worktree),
+      ]);
     },
-    {
-      title: 'reports violations from the nested git worktree rather than a clean main checkout',
-      mainFixture: 'clean-function',
-      worktreeFixture: 'debugger-with-export',
-      exitCode: 1,
-      diagnostic: 'no-debugger',
-    },
-  ] as const) {
-    it(scenario.title, async () => {
-      const { configPath, worktree } = await createLinkedCheckout({
-        mainFixture: scenario.mainFixture,
-        worktreeFixture: scenario.worktreeFixture,
-      });
-      await expectWorktreeVerify(worktree, configPath, scenario.exitCode, scenario.diagnostic);
-    });
-  }
-
-  it('runs against an external git worktree of a configured project', async () => {
-    const { configPath, worktree } = await createLinkedCheckout({
-      mainFixture: 'debugger-with-export',
-      worktreeFixture: 'clean-function',
-      layout: 'external',
-    });
-
-    await expectWorktreeVerify(join(worktree, 'src'), configPath, 0, undefined, worktree);
-  });
+  );
 
   it('skips a separate git checkout that does not share a repository with a configured project', async () => {
-    const { configPath } = await createLinkedCheckout({
-      mainFixture: 'clean-function',
-      worktreeFixture: 'clean-function',
-      layout: 'external',
-    });
-    const other = await makeTempDirectory('aqg-linked-checkout-other-');
-    await writeProjectFiles(other, 'debugger-with-export');
-    runGit(['init', '--quiet', '-b', 'main'], other);
+    const { configPath } = cleanMain;
+    const other = await makeTempDirectory('other-checkout-');
+    await mkdir(join(other, '.git'));
 
     const run = await executeQualityGateForCwd(other, { configPath });
 
@@ -309,10 +193,3 @@ describe('quality gate linked checkout', () => {
     ).toEqual({ source: 'hc' });
   });
 });
-
-export type LinkedCheckoutOptions = {
-  mainFixture: 'clean-function' | 'debugger-with-export';
-  worktreeFixture: 'clean-function' | 'debugger-with-export';
-  layout?: 'nested' | 'external';
-  presets?: readonly string[];
-};

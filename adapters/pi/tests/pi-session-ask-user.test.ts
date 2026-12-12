@@ -1,19 +1,14 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 
 import {
   branchEndsWithAskUser,
   PI_ASK_USER_TOOL_NAME,
   type SessionBranchEntry,
 } from '../session-ask-user.js';
-import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.js';
-import { removeTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.js';
-import { emitPiAgentEnd, setupPiWorkspace, takePiTempDirectories } from './pi-extension-host.js';
+import { useConfiguredWorkspace } from '#system/tests/support/stop-hook-test-fixtures.js';
+import { emitPiAgentEnd, setupPiWorkspace } from './pi-extension-host.js';
 
-useIsolatedAgentQualityGateHome();
-
-afterEach(async () => {
-  await removeTrackedTempDirectories(takePiTempDirectories());
-});
+useConfiguredWorkspace();
 
 function assistantBranchEntry(content: readonly object[]): SessionBranchEntry {
   return { type: 'message', message: { role: 'assistant', content: [...content] } };
@@ -34,30 +29,14 @@ function toolResultEntry(text: string): SessionBranchEntry {
   };
 }
 
-describe('pi ask_user completion skip', () => {
-  it('skips follow-up when the last assistant branch turn used ask_user', async () => {
-    const { cwd, host } = await setupPiWorkspace('quality-gate-pi-ask-', 'debugger-with-export', {
-      branch: [assistantToolCallEntry(PI_ASK_USER_TOOL_NAME, 'call_1')],
-    });
-    expect(await emitPiAgentEnd(host, cwd)).toBe('');
-  });
-
-  it('still follows up when ask_user is not in the last assistant turn', async () => {
-    const { cwd, host } = await setupPiWorkspace(
-      'quality-gate-pi-ask-later-',
-      'debugger-with-export',
-      {
-        branch: [
-          assistantToolCallEntry(PI_ASK_USER_TOOL_NAME, 'call_1'),
-          toolResultEntry('answered'),
-          assistantTextEntry('done'),
-        ],
-      },
-    );
-    expect(await emitPiAgentEnd(host, cwd)).toContain('no-debugger');
-  });
+it('resumes completion checks when the user has answered ask_user', async () => {
+  const { cwd, host } = await setupPiWorkspace();
+  const question = assistantToolCallEntry(PI_ASK_USER_TOOL_NAME, 'call_1');
+  host.setBranch([question]);
+  expect(await emitPiAgentEnd(host, cwd)).toBe('');
+  host.setBranch([question, toolResultEntry('answered'), assistantTextEntry('done')]);
+  expect(await emitPiAgentEnd(host, cwd)).toContain('no-debugger');
 });
-
 describe('branchEndsWithAskUser', () => {
   it('detects ask_user on the last assistant entry', () => {
     expect(

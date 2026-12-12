@@ -28,8 +28,6 @@ export default defineConfig({
     'coverage/**',
     'dist/**',
     'node_modules/**',
-    'presets/**/*',
-    '!presets/baseline/**',
     'tmp/**',
   ],
   rules: {
@@ -84,7 +82,7 @@ export default defineConfig({
     'typescript/no-dynamic-delete': 'error',
     'typescript/no-explicit-any': 'error',
     'typescript/no-extra-non-null-assertion': 'error',
-    'typescript/no-extraneous-class': 'error',
+    'typescript/no-extraneous-class': ['error', { allowWithDecorator: true }],
     'typescript/no-invalid-void-type': 'error',
     'typescript/no-misused-new': 'error',
     'typescript/no-namespace': 'error',
@@ -282,11 +280,6 @@ export default defineConfig({
               'Do not create export proxy declarations. Export symbols where they are declared.',
           },
           {
-            selector: 'TSAsExpression[typeAnnotation.type="TSAnyKeyword"]',
-            message:
-              'Casting to any is forbidden. Use a precise type or validate unknown data first.',
-          },
-          {
             selector: 'TSAsExpression[typeAnnotation.type="TSNeverKeyword"]',
             message: 'Casting to never is forbidden. Model the impossible state explicitly.',
           },
@@ -309,44 +302,6 @@ export default defineConfig({
           {
             selector: 'TSIntersectionType',
             message: 'Do not use intersection types. Write one explicit named shape.',
-          },
-        ],
-      },
-    },
-    {
-      files: ['**/load-preset-check.ts', '**/load-preset-gate-config.ts'],
-      rules: {
-        'aqg/no-dynamic-import': 'off',
-      },
-    },
-    {
-      files: [
-        'shared/*.ts',
-        'shared/**/*.ts',
-        '**/shared/*.ts',
-        '**/shared/**/*.ts',
-        '**/shared/tests/oxlint.ts',
-      ],
-      rules: {
-        'eslint-js/no-restricted-syntax': 'off',
-      },
-    },
-    {
-      files: [
-        '**/load-preset-check.ts',
-        '**/load-preset-gate-config.ts',
-        '**/preset-runtime.ts',
-        '**/check.ts',
-        '**/gate-config.ts',
-        '**/tests/setup/testDatabase.ts',
-      ],
-      rules: {
-        'eslint-js/no-restricted-syntax': [
-          'error',
-          {
-            selector: 'ExportNamedDeclaration[source], ExportAllDeclaration[source]',
-            message:
-              'Do not re-export from another module. Import from the owning module directly.',
           },
         ],
       },

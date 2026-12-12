@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { runOxlintFixture } from './run-oxlint.ts';
+import { runRule, type RuleOptions } from './run-rule.ts';
 
 const rule = 'bun-parse/no-typeof-object';
 const typeofObjectMessage = 'Replace typeof … "object" checks with v.parse(Schema, value).';
@@ -11,55 +11,41 @@ async function expectRejected(
   fixture: string,
   entry: string,
   message: string,
-  ruleOptions?: object,
+  ruleOptions?: RuleOptions,
 ) {
-  const result = await runOxlintFixture(
-    `no-typeof-object/invalid/${fixture}`,
-    entry,
-    rule,
-    ruleOptions,
-  );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(message);
+  const result = await runRule(`no-typeof-object/invalid/${fixture}`, entry, rule, ruleOptions);
+  expect(result).toContain(message);
 }
 
 async function expectMessageCounts(
   fixture: string,
   expected: ReadonlyMap<string, number>,
-  ruleOptions?: object,
+  ruleOptions?: RuleOptions,
 ) {
-  const result = await runOxlintFixture(
+  const result = await runRule(
     `no-typeof-object/invalid/${fixture}`,
     'utils.ts',
     rule,
     ruleOptions,
   );
-  expect(result.status).not.toBe(0);
+
   for (const [message, count] of expected) {
-    expect(result.output.split(message).length - 1).toBe(count);
+    expect(result.filter((text) => text === message).length).toBe(count);
   }
 }
 
-async function expectAllowed(fixture: string, entry: string, ruleOptions?: object) {
-  const result = await runOxlintFixture(
-    `no-typeof-object/valid/${fixture}`,
-    entry,
-    rule,
-    ruleOptions,
-  );
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+async function expectAllowed(fixture: string, entry: string, ruleOptions?: RuleOptions) {
+  const result = await runRule(`no-typeof-object/valid/${fixture}`, entry, rule, ruleOptions);
+  expect(result).toEqual([]);
 }
 
-async function expectAllowedInvalidFixture(fixture: string, entry: string, ruleOptions?: object) {
-  const result = await runOxlintFixture(
-    `no-typeof-object/invalid/${fixture}`,
-    entry,
-    rule,
-    ruleOptions,
-  );
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+async function expectAllowedInvalidFixture(
+  fixture: string,
+  entry: string,
+  ruleOptions?: RuleOptions,
+) {
+  const result = await runRule(`no-typeof-object/invalid/${fixture}`, entry, rule, ruleOptions);
+  expect(result).toEqual([]);
 }
 
 test('no-typeof-object rejects typeof object narrowing', async () => {
@@ -101,13 +87,8 @@ test('no-typeof-object allows valibot-only modules', async () => {
 });
 
 test('no-typeof-object checks plain-object recipes under tests/', async () => {
-  const result = await runOxlintFixture(
-    'no-typeof-object/valid/tests-home',
-    'tests/fixture.ts',
-    rule,
-  );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(plainObjectRecipeMessage);
+  const result = await runRule('no-typeof-object/valid/tests-home', 'tests/fixture.ts', rule);
+  expect(result).toContain(plainObjectRecipeMessage);
 });
 
 test('no-typeof-object typeof-only mode still rejects typeof object', async () => {

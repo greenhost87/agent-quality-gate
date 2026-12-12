@@ -41,6 +41,7 @@ export default defineRule({
     return {
       Program(node) {
         const max = readMax(context.options);
+        if (node.loc.end.line <= max) return;
         const excluded: SourceRange[] = context.sourceCode
           .getAllComments()
           .map((comment) => comment.range);

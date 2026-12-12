@@ -1,0 +1,24 @@
+{
+  "name": "test-quality",
+  "requires": [],
+  "files": [],
+  "dependencies": [],
+  "oxlint": {
+    "plugins": [{ "name": "test-quality", "specifier": "oxlint/index.ts" }],
+    "rules": {},
+    "overrides": [
+      {
+        "files": [
+          "**/*.{test,spec,pw}.{js,jsx,ts,tsx,cjs,mjs,cts,mts}",
+          "**/{test,tests,spec,specs,__tests__,e2e}/**/*.{js,jsx,ts,tsx,cjs,mjs,cts,mts}"
+        ],
+        "rules": {
+          "test-quality/no-unit-io": "error",
+          "test-quality/no-test-install": "error",
+          "test-quality/no-trivial-assertion": "error",
+          "test-quality/no-duplicate-case": "error"
+        }
+      }
+    ]
+  }
+}

@@ -1,3 +1,5 @@
+import { logInternalFailure, publicVerifyResult } from './private-errors.js';
+import { verifyPackages } from './verify-packages.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
@@ -13,7 +15,7 @@ import {
   type GlobalProject,
   type GlobalQualityGateConfig,
 } from '#system/config/global-config/global-config.js';
-import { resolveLinkedCheckoutRoot } from '#system/config/linked-checkout/linked-checkout.js';
+import { selectedPackages } from '#system/config/linked-checkout/linked-checkout.js';
 import { pathExists, readTextFile, writeTextFile } from '#system/process/files/files.js';
 import { getOptionalEnv } from '../read-env/read-env.js';
 import {
@@ -35,10 +37,8 @@ import {
 
 export const VERIFY_FAILURE_LOG_RELATIVE_PATH = '.aqg/aqg-verify-failure.log';
 
-export const VERIFY_INTERNAL_FAILURE_LOG_RELATIVE_PATH = '.aqg/aqg-internal-failure.log';
-
 export const VERIFY_UNAVAILABLE_AGENT_MESSAGE =
-  'verify: unavailable (internal error logged). Do not search for quality-gate configs, packages, or tooling.';
+  'verify: unavailable. Do not search for quality-gate configs, packages, or tooling.';
 
 export const VERIFY_FAILURE_REMEDIATION = [
   'Fix only the violations listed below (and any hint: lines), in the files they identify.',
@@ -108,7 +108,6 @@ async function logAgentFacingVerifyText(
       `kind=${run.kind}`,
       run.kind === 'ran' ? `projectRoot=${run.projectRoot}` : undefined,
       run.kind === 'ran' ? `exitCode=${String(run.result.exitCode)}` : undefined,
-      run.kind === 'unavailable' ? `internalLogPath=${run.logPath}` : undefined,
       `loggedAt=${new Date().toISOString()}`,
       '---',
       text,
@@ -125,27 +124,6 @@ async function logAgentFacingVerifyText(
   }
 }
 
-function internalFailureMessage(error: Error | string): string {
-  if (error instanceof Error) {
-    return error.stack ?? error.message;
-  }
-  return error;
-}
-
-export async function logQualityGateInternalFailure(
-  error: Error | string,
-  projectRoot: string | undefined,
-): Promise<string> {
-  const logPath =
-    projectRoot === undefined
-      ? join(agentQualityGateHome(), 'aqg-internal-failure.log')
-      : join(projectRoot, VERIFY_INTERNAL_FAILURE_LOG_RELATIVE_PATH);
-  mkdirSync(dirname(logPath), { recursive: true });
-  const stamp = new Date().toISOString();
-  await writeTextFile(logPath, `[${stamp}]\n${internalFailureMessage(error)}\n`);
-  return logPath;
-}
-
 async function executeTypeScriptProject(
   project: GlobalProject,
   projectRoot: string,
@@ -154,13 +132,20 @@ async function executeTypeScriptProject(
 ): Promise<VerifyResult> {
   return executeVerify({
     projectRoot,
+    testDirectories: project.testDirectories,
+    boundaryFiles: project.boundaryFiles,
+    fallow: project.fallow,
     entries: project.entries,
     presets: project.presets,
     ignorePatterns: project.ignorePatterns,
-    autoFix: project.autoFix,
-    intrinsicInteractions: project.intrinsicInteractions,
-    lifecycleCallbacks: project.lifecycleCallbacks,
-    actionCompatibility: project.actionCompatibility,
+    baselinePreset: project.baselinePreset,
+    testRunner: project.testRunner,
+    uiInventory: project.uiInventory,
+    includePaths: project.includePaths,
+    lintOverrides: project.lintOverrides,
+    autoFix: options.collectAll || options.readOnly ? undefined : project.autoFix,
+    collectAll: options.collectAll,
+    sessionHash: options.sessionHash,
     presetConfig: project.presetConfig,
     workspaceRootSource: options.workspaceRootSource,
     ...(config.verify?.lintGroups === undefined ? {} : { lintGroups: config.verify.lintGroups }),
@@ -175,7 +160,6 @@ export async function executeQualityGateForCwd(
   options: RegisterQualityGateOptions = {},
   loadedConfig?: GlobalQualityGateConfig,
 ): Promise<QualityGateRun> {
-  let projectRoot: string | undefined;
   let agentRunLogs = true;
   const startedAt = performance.now();
   try {
@@ -197,27 +181,19 @@ export async function executeQualityGateForCwd(
         agentRunLogs,
       };
     }
-    projectRoot = resolveLinkedCheckoutRoot(cwd, project.root);
-    const result = await executeTypeScriptProject(project, projectRoot, config, options);
-    if (project.warnings.length === 0) {
-      return { kind: 'ran', projectRoot, result, agentRunLogs };
-    }
-    const warningBlock = `${project.warnings.join('\n')}\n`;
-    return {
-      kind: 'ran',
-      projectRoot,
-      result: {
-        ...result,
-        statusStderr: `${warningBlock}${result.statusStderr ?? ''}`,
+    const selection = selectedPackages(cwd, project, config.projects);
+    const verified = await verifyPackages(
+      selection,
+      async (item, root) => {
+        return executeTypeScriptProject(item, root, config, options);
       },
-      agentRunLogs,
-    };
-  } catch (error) {
-    const logPath = await logQualityGateInternalFailure(
-      error instanceof Error ? error : String(error),
-      projectRoot,
+      options.collectAll,
     );
-    return { kind: 'unavailable', logPath, agentRunLogs };
+    const result = await publicVerifyResult(verified.result, options.configPath);
+    return { kind: 'ran', projectRoot: verified.projectRoot, result, agentRunLogs };
+  } catch (error) {
+    await logInternalFailure(error instanceof Error ? error : String(error));
+    return { kind: 'unavailable', agentRunLogs };
   }
 }
 
@@ -232,6 +208,9 @@ function hasHandmadeJson(diagnostics: readonly Diagnostic[] | undefined): boolea
 export async function followUpForSettledResult(run: QualityGateRun): Promise<string | undefined> {
   if (run.kind !== 'ran' || run.result.exitCode === 0) {
     return undefined;
+  }
+  if (run.result.failures?.some((failure) => failure.exitCode === 3)) {
+    return VERIFY_UNAVAILABLE_AGENT_MESSAGE;
   }
   const diagnostics = run.result.diagnostics;
   const ruleHints = collectSystemHints(diagnostics);
@@ -307,7 +286,9 @@ export async function toolOutput(run: QualityGateRun): Promise<string> {
       deferredCount: undefined,
     });
     const ok = (run.result.statusStdout ?? '').trimEnd() || 'verify: ok';
-    text = [warnings, ok].filter((part) => part.length > 0).join('\n');
+    text = [run.result.statusStderr?.trimEnd() ?? '', warnings, ok]
+      .filter((part) => part.length > 0)
+      .join('\n');
   } else {
     return (await followUpForSettledResult(run)) ?? formatVerifyResultDiagnostics(run.result);
   }
@@ -317,7 +298,7 @@ export async function toolOutput(run: QualityGateRun): Promise<string> {
 
 export type QualityGateRun =
   | { kind: 'skipped'; message: string; agentRunLogs?: boolean }
-  | { kind: 'unavailable'; logPath: string; agentRunLogs?: boolean }
+  | { kind: 'unavailable'; agentRunLogs?: boolean }
   | { kind: 'ran'; projectRoot: string; result: VerifyResult; agentRunLogs?: boolean };
 
 export type FollowUpDecision =
@@ -326,5 +307,8 @@ export type FollowUpDecision =
 
 export type RegisterQualityGateOptions = {
   configPath?: string;
+  readOnly?: boolean;
+  collectAll?: boolean;
+  sessionHash?: string;
   workspaceRootSource?: WorkspaceRootSource;
 };

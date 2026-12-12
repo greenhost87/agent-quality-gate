@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
+import { agentQualityGateHome } from './agent-quality-gate-home.ts';
 
 export function projectArtifactRunId(): string {
   return `${process.pid.toString(36)}-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 10)}`;
@@ -17,27 +19,18 @@ export function fallowConfigPathForProject(projectRoot: string): string {
   return projectScopedArtifactPath('fallow', '{id}.json', projectRoot);
 }
 
-function verifyCachePathForProject(
-  projectRoot: string,
-  tool: 'fallow' | 'oxlint',
-  fileName: string,
-): string {
-  return join(resolve(projectRoot), '.aqg', 'cache', tool, fileName);
+function fallowCachePath(projectRoot: string, fileName: string): string {
+  return join(resolve(projectRoot), '.aqg', 'cache', 'fallow', fileName);
 }
 
 /** Persistent generated Fallow config reused across verify runs. */
 export function verifyFallowConfigPathForProject(projectRoot: string): string {
-  return verifyCachePathForProject(projectRoot, 'fallow', 'verify.json');
+  return fallowCachePath(projectRoot, 'verify.json');
 }
 
-/**
- * Persistent Fallow config for the `dupes`-cache verify launches: the
- * dedicated `ui` run (second launch) and the `dupes` run (third launch).
- * Same project scope as `verify.json`, but points at the `dupes` extraction
- * cache instead of the `combined` one.
- */
+/** Persistent Fallow config for duplicate detection. */
 export function verifyDupesFallowConfigPathForProject(projectRoot: string): string {
-  return verifyCachePathForProject(projectRoot, 'fallow', 'verify-dupes.json');
+  return fallowCachePath(projectRoot, 'verify-dupes.json');
 }
 
 /**
@@ -45,25 +38,20 @@ export function verifyDupesFallowConfigPathForProject(projectRoot: string): stri
  * (`check + health`, `--skip dupes`).
  */
 export function fallowCombinedCacheDirForProject(projectRoot: string): string {
-  return verifyCachePathForProject(projectRoot, 'fallow', 'combined');
+  return fallowCachePath(projectRoot, 'combined');
 }
 
-/**
- * Fallow extraction cache (`cache.dir`) shared by the second (`ui`) and
- * third (`dupes` + `list`) verify launches.
- */
+/** Fallow extraction cache for duplicate detection. */
 export function fallowDupesCacheDirForProject(projectRoot: string): string {
-  return verifyCachePathForProject(projectRoot, 'fallow', 'dupes');
+  return fallowCachePath(projectRoot, 'dupes');
 }
 
-/** Persistent generated Oxlint config reused across verify runs. */
-export function verifyOxlintConfigPathForProject(projectRoot: string): string {
-  return verifyCachePathForProject(projectRoot, 'oxlint', 'verify.config.ts');
+// Oxlint loads plugins by absolute path. Keep both configs outside the workspace.
+export function oxlintConfigDirectory(projectRoot: string): string {
+  const key = createHash('sha256').update(resolve(projectRoot)).digest('hex');
+  return resolve(agentQualityGateHome(), 'cache', 'oxlint', key);
 }
 
-export function oxlintConfigPathForProject(
-  projectRoot: string,
-  fileName = '{id}.config.ts',
-): string {
-  return projectScopedArtifactPath('oxlint', fileName, projectRoot);
+export function oxlintConfigPathForProject(projectRoot: string): string {
+  return join(oxlintConfigDirectory(projectRoot), projectArtifactRunId() + '.config.ts');
 }

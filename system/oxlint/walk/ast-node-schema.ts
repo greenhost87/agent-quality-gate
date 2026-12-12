@@ -2,14 +2,19 @@ import { type ESTree } from '@oxlint/plugins';
 import { visitorKeys } from 'oxc-parser';
 import * as v from 'valibot';
 
-export const AstNodeSchema = v.looseObject({
+// Only inspect the discriminator. Other properties can be lazy parser getters.
+const AstNodeSchema = v.object({
   type: v.string(),
 });
 
-export const UnknownArraySchema = v.array(v.unknown());
+const UnknownArraySchema = v.array(v.unknown());
+
+export function isAstChildList(value: unknown): value is readonly unknown[] {
+  return value != null && v.is(UnknownArraySchema, value);
+}
 
 export function isLooseAstNode(value: unknown): value is ESTree.Node {
-  return v.is(AstNodeSchema, value);
+  return value != null && v.is(AstNodeSchema, value);
 }
 
 /** Visit each AST child of `node` using oxc visitor keys. */
@@ -25,7 +30,7 @@ export function forEachAstChild(
       continue;
     }
     const value: unknown = Reflect.get(node, key);
-    if (v.is(UnknownArraySchema, value)) {
+    if (isAstChildList(value)) {
       for (const entry of value) {
         if (isLooseAstNode(entry)) {
           visit(entry);
@@ -43,7 +48,7 @@ function visitAstChildValueWithKey(
   visit: (child: ESTree.Node, key: string) => void,
 ): void {
   const value: unknown = Reflect.get(node, key);
-  if (v.is(UnknownArraySchema, value)) {
+  if (isAstChildList(value)) {
     let index = 0;
     while (index < value.length) {
       const entry = value[index];

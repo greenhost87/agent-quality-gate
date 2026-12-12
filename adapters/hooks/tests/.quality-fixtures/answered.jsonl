@@ -1,0 +1,3 @@
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"AskUserQuestion"},{"type":"tool_use","name":"ask_user_question"},{"type":"tool_use","name":"AskQuestion"}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"yes"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Continuing."}]}}

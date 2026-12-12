@@ -13,11 +13,7 @@ Requires: none. Managed files: none. Dependencies: none.
 
 ## Enable
 
-This source preset is not in the shipped AQG catalog. Install it into the AQG home before enabling it:
-
-```bash
-bun ./system/install/cli.ts preset /absolute/path/to/agent-quality-gate/presets/nextjs
-```
+Enable the bundled preset in your global project configuration.
 
 ```yaml
 presets:

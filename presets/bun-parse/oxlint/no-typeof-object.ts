@@ -4,11 +4,10 @@ import * as v from 'valibot';
 import { createOptionsRefCache } from 'agent-quality-gate/shared/oxlint';
 import { unwrapExpression } from 'agent-quality-gate/shared/oxlint';
 
+import { TYPEOF_OBJECT_MODES, type TypeofObjectMode } from '../typeof-object-mode.ts';
 import { isTypeofObjectLiteral } from './typeof-object-sides.ts';
 
 const OBJECT_COMPARE_OPS = new Set(['===', '!==', '==', '!=']);
-
-export const TYPEOF_OBJECT_MODES = ['strict', 'typeof-only', 'off'] as const;
 
 const ModeOptionsSchema = v.object({
   mode: v.optional(v.picklist(TYPEOF_OBJECT_MODES)),
@@ -220,5 +219,3 @@ export interface PlainObjectRecipeParts {
   nulls: ESTree.Node[];
   typeofs: ESTree.Node[];
 }
-
-export type TypeofObjectMode = (typeof TYPEOF_OBJECT_MODES)[number];

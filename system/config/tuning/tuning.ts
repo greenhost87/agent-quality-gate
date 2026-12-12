@@ -2,8 +2,8 @@
 
 // Client-facing limits wired into MCP and stop-hook configs by system/scripts/install-local.
 export const MCP_STARTUP_TIMEOUT_SECONDS = 30;
-export const MCP_TOOL_TIMEOUT_SECONDS = 120;
-export const STOP_HOOK_TIMEOUT_SECONDS = 120;
+export const MCP_TOOL_TIMEOUT_SECONDS = 300;
+export const STOP_HOOK_TIMEOUT_SECONDS = 300;
 
 // Type-aware oxlint run kill timeout in system/gate/execute-verify.
 export const TYPE_AWARE_OXLINT_TIMEOUT_MS = 120_000;

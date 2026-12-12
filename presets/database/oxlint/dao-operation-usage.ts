@@ -11,12 +11,12 @@ import {
   isDirectCallTarget,
   namespaceReferenceIsDirectCall,
 } from './dao-operation-call-targets.ts';
-import { astIndex } from 'agent-quality-gate/shared/oxlint';
+import { astIndex, astParentOf } from 'agent-quality-gate/shared/oxlint';
 import { type AstParentOf, unwrapExpression } from 'agent-quality-gate/shared/oxlint';
 
 export const daoImportKinds = ['named', 'namespace'] as const;
 export type DaoImportKind = (typeof daoImportKinds)[number];
-export type FunctionBinding = {
+type FunctionBinding = {
   node: ESTree.ArrowFunctionExpression | ESTree.Function;
   variable: Variable;
 };
@@ -26,14 +26,6 @@ function isProductionDaoSource(source: string | null): source is string {
     source !== null &&
     productionDaoBindingImportPattern.test(source) &&
     !source.includes('.dao.types')
-  );
-}
-
-function isRuntimeDaoImport(node: ESTree.ImportDeclaration): boolean {
-  return (
-    isProductionDaoSource(importSource(node)) &&
-    !isTypeOnlyImport(node) &&
-    node.specifiers.some((specifier) => !isTypeOnlySpecifier(specifier))
   );
 }
 
@@ -50,13 +42,67 @@ function isRuntimeDaoReexport(
   );
 }
 
-export function programUsesDaoOperations(program: ESTree.Program): boolean {
-  return program.body.some(
-    (statement) =>
-      (statement.type === 'ImportDeclaration' && isRuntimeDaoImport(statement)) ||
-      ((statement.type === 'ExportAllDeclaration' || statement.type === 'ExportNamedDeclaration') &&
-        isRuntimeDaoReexport(statement)),
-  );
+export interface DaoOperationScan {
+  imports: ReadonlyMap<string, DaoImportKind>;
+  objects: readonly ESTree.ObjectExpression[];
+  needsScope: boolean;
+}
+
+function collectRuntimeDaoImports(
+  statement: ESTree.ImportDeclaration,
+  imports: Map<string, DaoImportKind>,
+): void {
+  if (isTypeOnlyImport(statement) || !isProductionDaoSource(importSource(statement))) return;
+  for (const specifier of statement.specifiers) {
+    if (isTypeOnlySpecifier(specifier)) continue;
+    const kind = specifier.type === 'ImportNamespaceSpecifier' ? 'namespace' : 'named';
+    imports.set(specifier.local.name, kind);
+  }
+}
+
+export function prepareDaoOperationScan(program: ESTree.Program): DaoOperationScan | null {
+  const imports = new Map<string, DaoImportKind>();
+  let reexports = false;
+  for (const statement of program.body) {
+    if (statement.type === 'ImportDeclaration') {
+      collectRuntimeDaoImports(statement, imports);
+    } else if (
+      (statement.type === 'ExportAllDeclaration' || statement.type === 'ExportNamedDeclaration') &&
+      isRuntimeDaoReexport(statement)
+    ) {
+      reexports = true;
+    }
+  }
+  if (!reexports && imports.size === 0) return null;
+  const objects = imports.size > 0 ? exportedObjectRoots(program) : [];
+  return { imports, objects, needsScope: objects.length > 0 };
+}
+
+// A direct call is safe even if a local declaration shadows the import.
+// Resolve bindings before reporting any other use or tracing an exported object.
+export function checkDaoReference(
+  scan: DaoOperationScan,
+  node: Extract<ESTree.Node, { type: 'Identifier' | 'JSXIdentifier' }>,
+): void {
+  if (scan.needsScope) return;
+  const kind = scan.imports.get(node.name);
+  if (!kind) return;
+  const parent = astParentOf(node);
+  if (
+    parent?.type === 'ImportSpecifier' ||
+    parent?.type === 'ImportDefaultSpecifier' ||
+    parent?.type === 'ImportNamespaceSpecifier'
+  ) {
+    return;
+  }
+  scan.needsScope = !isDaoCall(node, kind, astParentOf);
+}
+
+function isDaoCall(node: ESTree.Node, kind: DaoImportKind, parentOf: AstParentOf): boolean {
+  if (node.type !== 'Identifier') return false;
+  return kind === 'namespace'
+    ? namespaceReferenceIsDirectCall(node, parentOf)
+    : isDirectCallTarget(node, parentOf);
 }
 
 function runtimeImportKind(node: ESTree.ImportDeclaration, name: string): DaoImportKind | null {
@@ -114,11 +160,7 @@ function reportInvalidDaoBindingReferences(
   for (const [variable, kind] of bindings) {
     for (const reference of variable.references) {
       const identifier = reference.identifier;
-      const valid =
-        kind === 'namespace'
-          ? namespaceReferenceIsDirectCall(identifier, parentOf)
-          : isDirectCallTarget(identifier, parentOf);
-      if (valid) {
+      if (isDaoCall(identifier, kind, parentOf)) {
         continue;
       }
       reportOnce(
@@ -177,13 +219,6 @@ function functionBinding(context: Context, node: ESTree.Node): FunctionBinding |
     return variable ? { node: node.init, variable } : null;
   }
   return null;
-}
-
-export function collectFunctionBinding(
-  context: Context,
-  node: ESTree.Node,
-): FunctionBinding | null {
-  return functionBinding(context, node);
 }
 
 function collectFunctionBindings(context: Context, program: ESTree.Program): FunctionBinding[] {
@@ -338,14 +373,16 @@ function reportExportedDaoFacades(
   program: ESTree.Program,
   bindings: ReadonlyMap<Variable, DaoImportKind>,
   reported: Set<ESTree.Node>,
-  functionBindings: readonly FunctionBinding[],
   parentOf: AstParentOf,
+  objects: readonly ESTree.ObjectExpression[],
 ): void {
-  if (bindings.size === 0) {
-    return;
-  }
-  const references = daoBackedReferenceNodes(bindings, functionBindings, parentOf);
-  for (const object of exportedObjectRoots(program)) {
+  if (bindings.size === 0 || objects.length === 0) return;
+  const references = daoBackedReferenceNodes(
+    bindings,
+    collectFunctionBindings(context, program),
+    parentOf,
+  );
+  for (const object of objects) {
     if (subtreeContainsReference(object, references, parentOf)) {
       reportOnce(context, reported, object, 'daoOperationFacade');
     }
@@ -355,13 +392,18 @@ function reportExportedDaoFacades(
 export function inspectDaoOperationUsage(
   context: Context,
   program: ESTree.Program,
-  functionBindings: readonly FunctionBinding[] = collectFunctionBindings(context, program),
+  scan: DaoOperationScan,
 ): void {
-  const index = astIndex(program);
-  const parentOf: AstParentOf = (node) => index.parentOf(node);
+  // Oxlint attaches parents. Only build an index for parsers without parent links.
+  const parentOf: AstParentOf = (node) =>
+    node === program ? null : (astParentOf(node) ?? astIndex(program).parentOf(node));
   const reported = new Set<ESTree.Node>();
+  if (!scan.needsScope) {
+    reportRuntimeDaoReexports(context, program, reported);
+    return;
+  }
   const bindings = collectDaoImportBindings(context, program);
   reportInvalidDaoBindingReferences(context, bindings, reported, parentOf);
   reportRuntimeDaoReexports(context, program, reported);
-  reportExportedDaoFacades(context, program, bindings, reported, functionBindings, parentOf);
+  reportExportedDaoFacades(context, program, bindings, reported, parentOf, scan.objects);
 }

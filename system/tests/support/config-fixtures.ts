@@ -13,33 +13,6 @@ export function projectConfig(root: string, extra: object = {}) {
   return { projects: [{ root, entries: ['src/index.ts'], ...extra }] };
 }
 
-export function packagesPresetConfig(declaredDependencies: object): {
-  layout: { packages: { allowedRootModules: string[]; declaredDependencies: object } };
-} {
-  return {
-    layout: {
-      packages: {
-        allowedRootModules: ['config.ts'],
-        declaredDependencies,
-      },
-    },
-  };
-}
-
-/** Expected intrinsic UI overlay block in generated global/Fallow configs. */
-export const intrinsicUiOverlayMatcher = {
-  intrinsicInteractions: [
-    {
-      elements: ['canvas'],
-      property: 'onDraw',
-      classification: 'interaction',
-      kind: 'pointer',
-    },
-  ],
-  lifecycleCallbacks: ['onReady'],
-  actionCompatibility: { pointer: ['dragTo', 'draw'] },
-};
-
 export async function createTempYamlConfig(
   makeTempDirectory: (prefix: string) => Promise<string>,
   prefix: string,

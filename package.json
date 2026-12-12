@@ -1,6 +1,6 @@
 {
   "name": "agent-quality-gate",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "description": "Locked Oxlint and Fallow quality gate for AI-assisted TypeScript and JavaScript workflows",
   "keywords": [
@@ -31,12 +31,14 @@
   },
   "exports": {
     "./internal/*": "./*",
+    "./shared/preset": "./shared/preset.ts",
     "./shared/verify": "./shared/verify.ts",
     "./shared/oxlint": "./shared/oxlint.ts",
     "./testing/oxlint": "./shared/tests/oxlint.ts"
   },
   "scripts": {
     "build:release": "bun ./system/scripts/build-release/build-release-package.ts",
+    "build:standalone": "bun ./system/scripts/build-release/build-standalone.ts",
     "bench:baseline": "bun ./presets/baseline/tests/all/baseline.bench.ts",
     "bump-version": "bun ./system/scripts/bump-version/bump-version.ts",
     "fmt": "bun ./system/scripts/self-fmt/self-fmt.ts",
@@ -45,30 +47,36 @@
     "verify:cwd": "bun ./system/scripts/verify-cwd/verify-cwd.ts",
     "aqg-install": "bun ./system/install/cli.ts",
     "test": "bun ./system/scripts/self-test/self-test.ts",
+    "test:quality": "bun ./system/scripts/self-test/test-quality.ts",
+    "test:release": "bun run build:release && bun test --timeout 120000 ./system/tests/scripts/release-package.e2e.ts ./system/tests/gate/presets/preset-composition.e2e.ts",
+    "test:standalone": "bun ./system/tests/scripts/standalone-release.smoke.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:baseline": "tsc --noEmit -p presets/baseline/tsconfig.json",
     "self-aqg": "bun run fmt && bun run verify && bun run test && bun run test -- --integration"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.1",
-    "@oxlint/plugins": "1.88.0",
-    "commander": "15.0.0",
-    "fallow": "3.33.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@oxlint/plugins": "1.97.0",
+    "commander": "15.1.0",
     "mitata": "1.0.34",
-    "oxc-parser": "0.154.0",
-    "oxlint": "1.88.0",
-    "oxlint-plugin-eslint": "1.88.0",
-    "oxlint-tsgolint": "7.0.2004",
-    "typebox": "1.3.37",
-    "typescript": "7.0.2",
-    "valibot": "1.5.0"
+    "oxc-parser": "0.162.0",
+    "oxlint-plugin-eslint": "1.97.0",
+    "semver": "7.8.6",
+    "toml-eslint-parser": "1.0.3",
+    "typebox": "1.4.9",
+    "valibot": "1.6.0"
   },
   "devDependencies": {
-    "@earendil-works/pi-tui": "1.2.0",
-    "@testcontainers/postgresql": "12.2.1",
-    "@types/bun": "1.4.3",
-    "oxfmt": "0.73.0",
-    "testcontainers": "12.2.1"
+    "@earendil-works/pi-tui": "1.10.0",
+    "@testcontainers/postgresql": "12.2.2",
+    "@types/bun": "1.4.5",
+    "@types/semver": "7.8.0",
+    "fallow": "3.57.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "testcontainers": "12.2.2",
+    "tsrs": "7.1.0-rc.3",
+    "typescript": "7.0.2"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "^0.83.0 || ^1.2.0",
@@ -85,7 +93,7 @@
   "engines": {
     "bun": ">=1.4.0"
   },
-  "packageManager": "bun@1.4.0",
+  "packageManager": "bun@1.4.5",
   "ignoreScripts": [
     "ssh2",
     "cpu-features"

@@ -23,43 +23,20 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.19.0
+          node-version: 26.15.0
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.0
+          bun-version: 1.4.5
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
-
-      - name: Install config preset
-        run: bun install --frozen-lockfile
-        working-directory: presets/config
-
-      - name: Link source package for preset checks
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/node_modules"
-          if [ ! -e "$GITHUB_WORKSPACE/node_modules/agent-quality-gate" ]; then
-            ln -s "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/node_modules/agent-quality-gate"
-          fi
-
-      - name: Verify config preset
-        run: bun run verify
-        working-directory: presets/config
-
-      - name: Install database preset
-        run: bun install --frozen-lockfile
-        working-directory: presets/database
-
-      - name: Verify database preset
-        run: bun run verify
-        working-directory: presets/database
 
       - name: Verify
         run: bun run --silent verify
@@ -70,26 +47,29 @@ jobs:
       - name: Typecheck baseline preset
         run: bun run typecheck:baseline
 
-      - name: Build and test
+      - name: Run repository and preset tests
         run: bun run test
         env:
           AQG_TEST_PARALLEL: '0'
+
+      - name: Test release package and preset composition
+        run: bun run test:release
 
   preset-integration:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.19.0
+          node-version: 26.15.0
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.0
+          bun-version: 1.4.5
 
       - name: Install database preset
         run: bun install --frozen-lockfile
@@ -105,3 +85,6 @@ jobs:
       - name: Run database Testcontainers integration
         run: bun run test:integration
         working-directory: presets/database
+
+  standalone:
+    uses: ./.github/workflows/standalone.yml

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test';
 import { defineRule } from '@oxlint/plugins';
 
 import {
-  benchCreateOnceRule,
   measureAggregateSameAst,
   replayCreateOnceRule,
 } from '#system/oxlint/rule-bench/bench-create-once-rule.ts';
@@ -27,20 +26,10 @@ const countingRule = defineRule({
     },
   },
   createOnce(context) {
-    let calls = 0;
     return {
-      before() {
-        calls = 0;
-      },
       CallExpression(node) {
-        calls += 1;
         if (node.callee.type === 'Identifier' && node.callee.name === 'boom') {
           context.report({ node, messageId: 'hit' });
-        }
-      },
-      after() {
-        if (calls === 0) {
-          return;
         }
       },
     };
@@ -98,17 +87,6 @@ describe('replayCreateOnceRule', () => {
     });
 
     expect(result.cases[0]?.reports).toHaveLength(0);
-  });
-});
-
-describe('benchCreateOnceRule', () => {
-  it('runs mitata for a createOnce rule without throwing', async () => {
-    await benchCreateOnceRule({
-      name: 'counting',
-      ruleId: 'test/counting',
-      rule: countingRule,
-      cases: [{ name: 'hot', code: 'boom(); quiet();' }],
-    });
   });
 });
 

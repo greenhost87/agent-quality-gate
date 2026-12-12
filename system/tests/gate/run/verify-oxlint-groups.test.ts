@@ -26,7 +26,7 @@ import type {
 } from '#system/gate/run/check-result.ts';
 
 useIsolatedAgentQualityGateHome();
-const { createTypeScriptProject, runVerifyWithLauncher } = useExecuteVerifyProjects();
+const { sharedCleanProject, runVerifyWithLauncher } = useExecuteVerifyProjects();
 
 type DiagnosticFields = {
   message: string;
@@ -138,7 +138,7 @@ describe('oxlint diagnostic grouping', () => {
 
 describe('oxlint output grouping across tool streams', () => {
   it('selects one group globally across diagnostics (not separate stdout/stderr text passes)', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+    const cwd = await sharedCleanProject();
     const result = await executeVerifyDatabasePreset(
       cwd,
       stubVerifyTools({
@@ -161,7 +161,7 @@ describe('oxlint output grouping across tool streams', () => {
   });
 
   it('keeps packaged and preset semantic-lint rules in one group', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+    const cwd = await sharedCleanProject();
     const result = await runVerifyWithLauncher(
       cwd,
       stubVerifyTools({

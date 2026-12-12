@@ -42,7 +42,7 @@ type OxlintJsonSeverity = v.InferOutput<typeof OxlintSeveritySchema>;
  * Map Oxlint JSON `code` (`plugin(rule)`) to config-facing rule ids (`plugin/rule` or bare name).
  * Built-in eslint rules use unqualified config ids (`no-debugger`).
  */
-export function oxlintCodeToConfigRuleId(code: string): string {
+export function oxlintCodeToConfigRuleId(code: string, url?: string): string {
   const match = /^([^()]+)\((.+)\)$/u.exec(code);
   if (match === null) {
     return code;
@@ -54,6 +54,13 @@ export function oxlintCodeToConfigRuleId(code: string): string {
   }
   if (plugin === 'eslint') {
     return name;
+  }
+  // Only native Next.js diagnostics carry Oxlint's rule URL; a JS plugin may also be named "next".
+  if (
+    plugin === 'next' &&
+    url === `https://oxc.rs/docs/guide/usage/linter/rules/nextjs/${name}.html`
+  ) {
+    return `nextjs/${name}`;
   }
   return `${plugin}/${name}`;
 }
@@ -115,6 +122,14 @@ function mapSeverity(severity: OxlintJsonSeverity): 'error' | 'warning' | undefi
   return undefined;
 }
 
+export function withTsconfigHint(message: string) {
+  return /tsconfig|not included in (?:the )?project|outside (?:of )?(?:the )?project/iu.test(
+    message,
+  )
+    ? message + '\nCheck tsconfig includes, or use ignorePatterns for files outside the project.'
+    : message;
+}
+
 export function diagnosticFromOxlintJson(raw: OxlintJsonDiagnostic): Diagnostic | undefined {
   const severity = mapSeverity(raw.severity);
   if (severity === undefined) {
@@ -123,9 +138,9 @@ export function diagnosticFromOxlintJson(raw: OxlintJsonDiagnostic): Diagnostic 
   const { location, related } = locationsFromLabels(raw.filename, raw.labels);
   return {
     source: 'oxlint',
-    ...(raw.code === undefined ? {} : { ruleId: oxlintCodeToConfigRuleId(raw.code) }),
+    ...(raw.code === undefined ? {} : { ruleId: oxlintCodeToConfigRuleId(raw.code, raw.url) }),
     severity,
-    message: raw.message,
+    message: withTsconfigHint(raw.message),
     ...(location === undefined ? {} : { location }),
     ...(related === undefined ? {} : { related }),
     ...(raw.help === undefined ? {} : { help: raw.help }),

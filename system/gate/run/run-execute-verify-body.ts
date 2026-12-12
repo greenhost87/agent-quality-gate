@@ -8,6 +8,7 @@ import {
 import { runLintGroupChecks } from './run-lint-group-checks.js';
 import { lintGroupOrder } from './oxlint/virtual-groups.js';
 import {
+  oxlintConfigPathForProject,
   fallowCombinedCacheDirForProject,
   fallowConfigPathForProject,
   fallowDupesCacheDirForProject,
@@ -28,13 +29,10 @@ import {
   checkResultFromFallowCombinedComplexityToolRun,
   checkResultFromFallowCombinedCyclesToolRun,
   checkResultFromFallowCombinedHygieneToolRun,
-  combinedSectionFromToolRun,
+  combinedCheckFromToolRun,
 } from './fallow/json-diagnostics.js';
-import {
-  checkResultFromFallowDupesToolRun,
-  combinedUiSectionFromToolRun,
-  uiAuditFromToolRun,
-} from './fallow/split-diagnostics.js';
+import { checkResultFromFallowDupesToolRun } from './fallow/split-diagnostics.js';
+import { checkUiInventory } from './ui-inventory/check.js';
 import {
   readStructuralSeverityRules,
   structuralCheckResultFromCombinedToolRun,
@@ -42,13 +40,13 @@ import {
 } from './fallow/structural-findings.js';
 import { packagedFallowConfigPath } from '#system/config/packaged-assets/packaged-assets.js';
 import { runActivePresetToolChecks } from '#system/presets/load-preset-check.js';
-import { isKnownPresetName } from '#system/presets/preset-catalog.js';
 import { mergeIgnorePatterns } from '#system/process/run-command/stream-utils.js';
 import { timedCheck, withVerifyTiming } from './verify-timing.js';
 import {
   checkResultFromOxlintToolRun,
+  missingAnalyzer,
   oxlintToolRun,
-  writeFallowConfigWithEntries,
+  writeFallowConfig,
 } from './verify-tool-run.js';
 import { selectFirstNonEmptyOxlintDiagnosticGroup } from './oxlint/diagnostics.js';
 import { runRequestedAutoFixes } from './run-requested-auto-fixes.js';
@@ -56,13 +54,18 @@ import { throwInternalVerifyFailure } from '../quality-gate-run/quality-gate-int
 import { settleStage } from './settle-stage.js';
 import { selectSettledParallelVerifyOutcome } from './select-settled-parallel-verify.js';
 import { checkTestProductionCopies } from './test-production-copies.js';
+import { prepareVerifySourceScope, scopeSourceFindings, type SourceScope } from './source-scope.js';
 
 import {
   TYPE_AWARE_OXLINT_TIMEOUT_HINT,
   TYPE_AWARE_OXLINT_TIMEOUT_MS,
 } from '#system/config/tuning/tuning.js';
 import { DEFAULT_OXLINT_RULE_PHASE } from '#system/presets/write-oxlint-config.js';
-import { collectPresetDiagnosticHints } from '#system/presets/load-preset-gate-config.js';
+import {
+  collectPresetDiagnosticHints,
+  loadParsedPresetConfig,
+  toPresetConfigBag,
+} from '#system/presets/load-preset-gate-config.js';
 import type { ActivatedPreset } from '#system/presets/preset-contract.types.js';
 import { groupOrderOptions, runPresetPreflight } from './preset-preflight.js';
 import type {
@@ -81,9 +84,25 @@ export async function runExecuteVerify(
   run: ToolRunner,
   projectRoot: string,
 ): Promise<ExecuteVerifyOutcome> {
-  const ephemeral: EphemeralProjectConfigPaths = { fallowConfigPaths: [] };
+  const ephemeral: EphemeralProjectConfigPaths = {
+    fallowConfigPaths: [],
+    oxlintConfigPath: request.autoFix?.oxlint ? oxlintConfigPathForProject(projectRoot) : undefined,
+  };
   try {
-    return await runExecuteVerifyBody(request, run, projectRoot, ephemeral);
+    const entriesError = invalidProjectRelativeEntries(request.entries);
+    if (entriesError !== undefined) {
+      return {
+        result: failedCheckResult(2, `verify: ${entriesError}`),
+      };
+    }
+
+    const preparedScope = await prepareVerifySourceScope(
+      projectRoot,
+      request.includePaths,
+      request.autoFix?.fallow === true,
+    );
+    if ('result' in preparedScope) return preparedScope;
+    return await runExecuteVerifyBody(request, run, projectRoot, ephemeral, preparedScope.scope);
   } finally {
     await removeEphemeralProjectConfigs(projectRoot, ephemeral);
   }
@@ -94,6 +113,7 @@ async function runOxlintVirtualPhases(
   projectRoot: string,
   context: OxlintPhaseContext,
   activated: readonly ActivatedPreset[],
+  collectAll = false,
 ): Promise<{ result?: VerifyResult; selectedGroupId?: string; ms: number }> {
   const oxlintTimeoutMs = context.typeAware ? TYPE_AWARE_OXLINT_TIMEOUT_MS : undefined;
   const oxlintTimed = await timedCheck(async () => {
@@ -124,6 +144,14 @@ async function runOxlintVirtualPhases(
     };
   }
 
+  if (collectAll) return oxlintTimed;
+  return selectOxlintGroup(oxlintTimed, context, activated);
+}
+async function selectOxlintGroup(
+  oxlintTimed: { ms: number; result: CheckResult },
+  context: OxlintPhaseContext,
+  activated: readonly ActivatedPreset[],
+) {
   const selection = selectFirstNonEmptyOxlintDiagnosticGroup(
     oxlintTimed.result.diagnostics,
     context.lintGroups,
@@ -155,19 +183,12 @@ async function runOxlintVirtualPhases(
   };
 }
 
-/**
- * Run duplication search only when the check-half of hygiene is green.
- */
 async function stackedSecondFallowRun(
   run: ToolRunner,
   projectRoot: string,
-  dupesConfigPath: string,
-  dupesCacheDir: string,
-  hygieneGreen: boolean,
+  dupesConfigPath: string | undefined,
 ) {
-  if (!hygieneGreen) {
-    return undefined;
-  }
+  if (!dupesConfigPath) return undefined;
   return timedCheck(async () =>
     run(
       fallowToolRun(
@@ -175,10 +196,33 @@ async function stackedSecondFallowRun(
         dupesConfigPath,
         ['--fail-on-issues', '--only', 'dupes'],
         'json',
-        dupesCacheDir,
+        fallowDupesCacheDirForProject(projectRoot),
       ),
     ),
   );
+}
+
+function shouldCheckDuplicates(request: VerifyRequest, hygiene: CheckResult) {
+  return request.collectAll === true || hygiene.exitCode === 0;
+}
+function stopAfterCycles(result: CheckResult, collectAll = false) {
+  return result.exitCode !== 0 && (!collectAll || (result.failures?.length ?? 0) > 0);
+}
+async function runUiCheck(
+  request: VerifyRequest,
+  projectRoot: string,
+  activated: readonly ActivatedPreset[],
+  run: ToolRunner,
+  scoped: (result: CheckResult) => CheckResult,
+) {
+  const scenarios = activated.find((preset) => preset.name === 'playwright-scenarios');
+  if (!request.uiInventory && !scenarios) return undefined;
+  const settings =
+    scenarios &&
+    (await loadParsedPresetConfig(scenarios, toPresetConfigBag(request.presetConfig ?? {})));
+  if (scenarios && !settings)
+    return scoped(failedCheckResult(2, 'Invalid playwright-scenarios configuration'));
+  return scoped(await checkUiInventory(projectRoot, run, settings?.parsed));
 }
 
 async function runExecuteVerifyBody(
@@ -186,14 +230,9 @@ async function runExecuteVerifyBody(
   run: ToolRunner,
   projectRoot: string,
   ephemeral: EphemeralProjectConfigPaths,
+  sourceScope: SourceScope | undefined,
 ): Promise<ExecuteVerifyOutcome> {
-  const entriesError = invalidProjectRelativeEntries(request.entries);
-  if (entriesError !== undefined) {
-    return {
-      result: failedCheckResult(2, `verify: ${entriesError}`),
-    };
-  }
-
+  const scoped = (result: CheckResult): CheckResult => scopeSourceFindings(result, sourceScope);
   const preflight = await runPresetPreflight(
     projectRoot,
     request.presets ?? [],
@@ -201,82 +240,69 @@ async function runExecuteVerifyBody(
     request.skipPresetProjectChecks === true,
     ephemeral,
     groupOrderOptions(request),
+    request,
   );
   if ('exitCode' in preflight) {
-    return { result: preflight };
+    return { result: { ...preflight, preflightFailed: true } };
   }
 
+  const missing = missingAnalyzer();
+  if (missing) {
+    return {
+      result: failedCheckResult(
+        3,
+        'Missing ' + missing + '. Run `aqg install` to install analyzers.',
+      ),
+    };
+  }
+
+  const packagedFallow = await readFallowConfigFile(
+    PACKAGED_FALLOW_CONFIG_PATH,
+    FALLOW_CONFIG_NAME,
+  );
   const ignorePatterns = mergeIgnorePatterns(
-    (await readFallowConfigFile(PACKAGED_FALLOW_CONFIG_PATH, FALLOW_CONFIG_NAME)).ignorePatterns ??
-      [],
+    packagedFallow.ignorePatterns ?? [],
     request.ignorePatterns ?? [],
   );
 
-  const oxlintInvocation = oxlintToolRun(preflight.oxlintConfigPath, ignorePatterns);
+  const oxlintInvocation = oxlintToolRun(
+    preflight.oxlintConfigPath,
+    ignorePatterns,
+    false,
+    sourceScope?.targets,
+  );
   const combinedCacheDir = fallowCombinedCacheDirForProject(projectRoot);
-  const dupesCacheDir = fallowDupesCacheDirForProject(projectRoot);
-  const uiConfig = {
-    intrinsicInteractions: request.intrinsicInteractions,
-    lifecycleCallbacks: request.lifecycleCallbacks,
-    actionCompatibility: request.actionCompatibility,
+  const fallowInputs = {
+    packaged: packagedFallow,
+    entries: request.entries,
+    ignorePatterns,
+    fallowIgnoreDependencies: request.fallowIgnoreDependencies ?? [],
+    policy: request.fallow,
   };
   const fixFailure = await runRequestedAutoFixes(
     request,
     run,
     projectRoot,
     ephemeral,
-    preflight.oxlintConfigPath,
     preflight.typeAware,
-    ignorePatterns,
     combinedCacheDir,
+    fallowInputs,
+    sourceScope?.targets,
   );
   if (fixFailure !== undefined) return { result: fixFailure };
-  const fallowConfigPath = await writeFallowConfigWithEntries(
-    PACKAGED_FALLOW_CONFIG_PATH,
-    projectRoot,
-    request.entries,
-    ignorePatterns,
-    request.fallowIgnoreDependencies ?? [],
-    undefined,
+  const fallowConfigPath = await writeFallowConfig(
     verifyFallowConfigPathForProject(projectRoot),
-    uiConfig,
-    {},
-    combinedCacheDir,
+    fallowInputs,
   );
-  // Second launch config: test-copies scope (`production: false`, default
-  // duplicate ignores off) stacked `dupes` extraction on the `dupes`
-  // cache, separate from the `combined` cache of the first launch.
-  const dupesConfigPath = await writeFallowConfigWithEntries(
-    PACKAGED_FALLOW_CONFIG_PATH,
-    projectRoot,
-    request.entries,
-    ignorePatterns,
-    request.fallowIgnoreDependencies ?? [],
-    undefined,
-    verifyDupesFallowConfigPathForProject(projectRoot),
-    uiConfig,
-    {},
-    dupesCacheDir,
-    false,
-    false,
-  );
-  const combinedConfigPath =
-    Object.keys(preflight.contract.fallowRules).length === 0
-      ? fallowConfigPath
-      : await writeFallowConfigWithEntries(
-          PACKAGED_FALLOW_CONFIG_PATH,
-          projectRoot,
-          request.entries,
-          ignorePatterns,
-          request.fallowIgnoreDependencies ?? [],
-          undefined,
-          fallowConfigPathForProject(projectRoot),
-          uiConfig,
-          preflight.contract.fallowRules,
-          combinedCacheDir,
-        );
-  if (combinedConfigPath !== fallowConfigPath) {
+  let combinedConfigPath = fallowConfigPath;
+  if (Object.keys(preflight.contract.fallowRules).length > 0) {
+    combinedConfigPath = fallowConfigPathForProject(projectRoot);
     ephemeral.fallowConfigPaths.push(combinedConfigPath);
+    await writeFallowConfig(
+      combinedConfigPath,
+      { ...fallowInputs, extraRules: preflight.contract.fallowRules },
+      true,
+    );
   }
   const phasesStartedAt = performance.now();
   // First launch: combined `check + health` only. Duplication search moved
@@ -295,9 +321,9 @@ async function runExecuteVerifyBody(
   // stages fan out below from the already-resolved shared run, so green
   // verifies still overlap oxlint with the in-process derivations.
   const { result: combinedTool, ms: combinedMs } = await combinedRun;
-  const cyclesResult = checkResultFromFallowCombinedCyclesToolRun(combinedTool);
+  const cyclesResult = scoped(checkResultFromFallowCombinedCyclesToolRun(combinedTool));
   const cyclesTimings: PhaseTimings = { cyclesMs: combinedMs };
-  if (cyclesResult.exitCode !== 0) {
+  if (stopAfterCycles(cyclesResult, request.collectAll)) {
     return {
       result: withVerifyTiming(cyclesResult, cyclesTimings, phasesStartedAt),
       timings: cyclesTimings,
@@ -309,48 +335,41 @@ async function runExecuteVerifyBody(
       return emptyCheckResult();
     }
     const { result: tool } = await combinedRun;
-    return structuralCheckResultFromCombinedToolRun(tool, rules);
+    return scoped(structuralCheckResultFromCombinedToolRun(tool, rules));
   };
   const boundariesStage = settleStage(
     combinedRun.then(({ result: tool, ms }) => ({
-      result: checkResultFromFallowCombinedBoundariesToolRun(tool),
+      result: scoped(checkResultFromFallowCombinedBoundariesToolRun(tool)),
       ms,
     })),
   );
   const complexityStage = settleStage(
     combinedRun.then(({ result: tool, ms }) => ({
-      result: checkResultFromFallowCombinedComplexityToolRun(tool),
+      result: scoped(checkResultFromFallowCombinedComplexityToolRun(tool)),
       ms,
     })),
   );
-  const hygieneCheckHalf = checkResultFromFallowCombinedHygieneToolRun(
-    combinedTool,
-    preflight.contract.fallowCheckKeys,
+  const hygieneCheckHalf = scoped(
+    checkResultFromFallowCombinedHygieneToolRun(combinedTool, preflight.contract.fallowCheckKeys),
   );
-  const secondRun = stackedSecondFallowRun(
-    run,
-    projectRoot,
-    dupesConfigPath,
-    dupesCacheDir,
-    hygieneCheckHalf.exitCode === 0,
-  );
-  const needsExternalPresetUi = preflight.activated.some(
-    (preset) => !isKnownPresetName(preset.name),
-  );
-  const uiRun = needsExternalPresetUi
-    ? timedCheck(async () =>
-        run(fallowToolRun(projectRoot, dupesConfigPath, ['ui'], 'json', dupesCacheDir)),
-      )
+  const dupesConfigPath = shouldCheckDuplicates(request, hygieneCheckHalf)
+    ? await writeFallowConfig(verifyDupesFallowConfigPathForProject(projectRoot), {
+        ...fallowInputs,
+        duplicatesOnly: true,
+        duplicateIgnores: request.fallowDuplicateIgnores,
+      })
     : undefined;
+  const secondRun = stackedSecondFallowRun(run, projectRoot, dupesConfigPath);
+  const uiRun = runUiCheck(request, projectRoot, preflight.activated, run, scoped);
   const hygieneStage = settleStage(
     (async () => {
       const secondTimed = await secondRun;
-      if (hygieneCheckHalf.exitCode !== 0 || secondTimed === undefined) {
+      if (secondTimed === undefined) {
         return { result: hygieneCheckHalf, ms: combinedMs };
       }
       const withDupes = mergeCheckResults(
         hygieneCheckHalf,
-        checkResultFromFallowDupesToolRun(secondTimed.result),
+        scoped(checkResultFromFallowDupesToolRun(secondTimed.result, request.testDirectories)),
       );
       // Former third launch, now an in-process filter on the shared second
       // run: no spawn, same dupes scope as before. Gated on the check-half
@@ -360,7 +379,13 @@ async function runExecuteVerifyBody(
       return {
         result: mergeCheckResults(
           withDupes,
-          await checkTestProductionCopies(projectRoot, secondTimed.result),
+          scoped(
+            await checkTestProductionCopies(
+              projectRoot,
+              secondTimed.result,
+              request.testDirectories,
+            ),
+          ),
         ),
         ms: combinedMs + secondTimed.ms,
       };
@@ -378,17 +403,16 @@ async function runExecuteVerifyBody(
   };
   const presetChecks = timedCheck(async () => {
     try {
-      const uiTool = (await uiRun)?.result;
-      return await runActivePresetToolChecks(
+      const ui = await uiRun;
+      const checks = await runActivePresetToolChecks(
         {
           ...presetBoundaryContext,
-          fallowCheckSection: combinedSectionFromToolRun(combinedTool, 'check'),
-          fallowUiCoverage: uiTool === undefined ? undefined : combinedUiSectionFromToolRun(uiTool),
-          fallowUiAudit: uiTool === undefined ? undefined : uiAuditFromToolRun(uiTool),
+          fallowCheckSection: combinedCheckFromToolRun(combinedTool),
         },
         preflight.activated,
         request.presetConfig ?? {},
       );
+      return ui === undefined ? checks : [...checks, ui];
     } catch (error) {
       return throwInternalVerifyFailure(error instanceof Error ? error : String(error));
     }
@@ -408,10 +432,12 @@ async function runExecuteVerifyBody(
               lintGroups: preflight.lintGroups,
             },
             preflight.activated,
+            request.collectAll,
           ),
           structuralCheck,
           lintGroupOrder(request.lintGroups),
           presetChecks,
+          request.collectAll,
         ),
       ),
       boundariesStage,
@@ -435,6 +461,7 @@ async function runExecuteVerifyBody(
   };
 
   return selectSettledParallelVerifyOutcome({
+    auditCycles: request.collectAll ? cyclesResult : undefined,
     oxlintSettled,
     boundariesSettled,
     presetsSettled,

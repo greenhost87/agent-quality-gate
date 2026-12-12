@@ -38,10 +38,8 @@ const BoundaryViolationSchema = v.object({
 });
 
 const ComplexityFindingSchema = v.object({
-  path: v.string(),
+  ...pathLineColFields,
   name: v.optional(v.string()),
-  line: v.optional(v.number()),
-  col: v.optional(v.number()),
   cyclomatic: v.optional(v.number()),
   cognitive: v.optional(v.number()),
   severity: v.optional(v.string()),
@@ -60,6 +58,11 @@ const DependencyPackageSchema = v.object({
   path: v.optional(v.string()),
   line: v.optional(v.number()),
   location: v.optional(v.union([v.string(), v.object({})])),
+});
+
+const UnlistedBinarySchema = v.object({
+  binary_name: v.string(),
+  used_in: v.optional(v.array(PathLineColSchema), []),
 });
 
 const UnlistedDependencySchema = v.object({
@@ -124,6 +127,27 @@ const StructuralFieldsObjectSchema = v.object(StructuralFindingFieldsSchema);
 
 export type StructuralFindingFields = v.InferOutput<typeof StructuralFieldsObjectSchema>;
 
+const unusedMemberFields = {
+  ...pathLineColFields,
+  parent_name: v.optional(v.string()),
+  member_name: v.optional(v.string()),
+  member: v.optional(v.string()),
+};
+
+const UnusedClassMemberSchema = v.object({
+  ...unusedMemberFields,
+  class_name: v.optional(v.string()),
+});
+const UnusedEnumMemberSchema = v.object({
+  ...unusedMemberFields,
+  enum_name: v.optional(v.string()),
+});
+const UnusedTypeSchema = v.object({
+  ...UnusedExportSchema.entries,
+  type_name: v.optional(v.string()),
+  name: v.optional(v.string()),
+});
+
 /**
  * Loose on purpose: preset-owned rules (enabled only in the combined-run
  * config variant, Stage V4) emit extra finding arrays under their own keys.
@@ -139,50 +163,13 @@ const DeadCodeIssueArraysObjectSchema = v.looseObject({
   boundary_violations: v.optional(v.array(BoundaryViolationSchema), []),
   unused_exports: v.optional(v.array(UnusedExportSchema), []),
   unused_files: v.optional(v.array(v.object({ path: v.string() })), []),
-  unused_class_members: v.optional(
-    v.array(
-      v.object({
-        path: v.string(),
-        parent_name: v.optional(v.string()),
-        class_name: v.optional(v.string()),
-        member_name: v.optional(v.string()),
-        member: v.optional(v.string()),
-        line: v.optional(v.number()),
-        col: v.optional(v.number()),
-      }),
-    ),
-    [],
-  ),
+  unused_class_members: v.optional(v.array(UnusedClassMemberSchema), []),
   unused_dependencies: v.optional(v.array(DependencyPackageSchema), []),
   unused_dev_dependencies: v.optional(v.array(DependencyPackageSchema), []),
   unused_optional_dependencies: v.optional(v.array(DependencyPackageSchema), []),
-  unused_enum_members: v.optional(
-    v.array(
-      v.object({
-        path: v.string(),
-        parent_name: v.optional(v.string()),
-        enum_name: v.optional(v.string()),
-        member_name: v.optional(v.string()),
-        member: v.optional(v.string()),
-        line: v.optional(v.number()),
-        col: v.optional(v.number()),
-      }),
-    ),
-    [],
-  ),
-  unused_types: v.optional(
-    v.array(
-      v.object({
-        path: v.string(),
-        type_name: v.optional(v.string()),
-        export_name: v.optional(v.string()),
-        name: v.optional(v.string()),
-        line: v.optional(v.number()),
-        col: v.optional(v.number()),
-      }),
-    ),
-    [],
-  ),
+  unused_enum_members: v.optional(v.array(UnusedEnumMemberSchema), []),
+  unused_types: v.optional(v.array(UnusedTypeSchema), []),
+  unlisted_binaries: v.optional(v.array(UnlistedBinarySchema), []),
   unlisted_dependencies: v.optional(v.array(UnlistedDependencySchema), []),
   duplicate_exports: v.optional(v.array(DuplicateExportSchema), []),
   type_only_dependencies: v.optional(v.array(ListedDependencyFindingSchema), []),
@@ -229,20 +216,6 @@ export type CombinedHealthSection = v.InferOutput<typeof CombinedHealthSchema>;
 
 export type CombinedDupesSection = v.InferOutput<typeof CombinedDupesSchema>;
 
-/** Opaque UI result provided to external preset check modules when available. */
-export const CombinedUiSectionSchema = v.looseObject({
-  schema_version: v.literal(1),
-  scenarios: v.array(v.unknown()),
-  coverage: v.array(v.unknown()),
-  unresolved_interactions: v.array(v.unknown()),
-  warnings: v.optional(v.array(v.unknown())),
-  diagnostics: v.array(v.unknown()),
-  summary: v.unknown(),
-  completeness: v.unknown(),
-});
-
-export type CombinedUiSection = v.InferOutput<typeof CombinedUiSectionSchema>;
-
 /** Hygiene combined output: requires `kind` plus `check` and/or `dupes`. */
 export const CombinedSchema = v.pipe(
   v.looseObject({
@@ -250,19 +223,12 @@ export const CombinedSchema = v.pipe(
     check: v.optional(DeadCodeIssueArraysSchema),
     dupes: v.optional(CombinedDupesSchema),
     health: v.optional(CombinedHealthSchema),
-    ui: v.optional(CombinedUiSectionSchema),
   }),
   v.check(
     (value) => value.check !== undefined || value.dupes !== undefined,
     'combined Fallow JSON requires check or dupes',
   ),
 );
-
-/** Dedicated UI launch envelope from `fallow --only ui`. */
-export const CombinedUiOnlySchema = v.looseObject({
-  kind: v.literal('combined'),
-  ui: CombinedUiSectionSchema,
-});
 
 /** Dead-code / cycles / boundaries root: requires explicit `kind: "dead-code"`. */
 export const DeadCodeSchema = v.pipe(
@@ -302,6 +268,9 @@ export function knownDeadCodeIssueCount(
   additionalKeys: readonly string[] = [],
 ): number {
   return (
+    check.prop_drilling_chains.length +
+    check.thin_wrappers.length +
+    check.duplicate_prop_shapes.length +
     check.circular_dependencies.length +
     check.re_export_cycles.length +
     check.unresolved_imports.length +
@@ -314,6 +283,7 @@ export function knownDeadCodeIssueCount(
     check.unused_optional_dependencies.length +
     check.unused_enum_members.length +
     check.unused_types.length +
+    check.unlisted_binaries.length +
     check.unlisted_dependencies.length +
     check.duplicate_exports.length +
     check.type_only_dependencies.length +

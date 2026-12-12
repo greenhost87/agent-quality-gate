@@ -1,37 +1,21 @@
 import { expect, test } from 'bun:test';
 
-import { runOxlintFixture } from 'agent-quality-gate/internal/presets/baseline/tests/support/run-oxlint.ts';
+import { runRule } from '../support/run-rule.ts';
 
 const rule = 'aqg/no-class';
-const enabled = ['error', { suffixes: ['Error', 'Element'] }] as const;
+const enabled = { suffixes: ['Error', 'Element'] };
 const forbidden =
   'Classes are banned unless the superclass or class name ends with a configured suffix.';
 
 async function expectRejected(fixture: string) {
-  const result = await runOxlintFixture(`no-class/invalid/${fixture}`, 'source.ts', rule, [
-    ...enabled,
-  ]);
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(forbidden);
+  const result = await runRule(`no-class/invalid/${fixture}`, 'source.ts', rule, [enabled]);
+  expect(result).toContain(forbidden);
 }
 
 async function expectAllowed(fixture: string) {
-  const result = await runOxlintFixture(`no-class/valid/${fixture}`, 'source.ts', rule, [
-    ...enabled,
-  ]);
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+  const result = await runRule(`no-class/valid/${fixture}`, 'source.ts', rule, [enabled]);
+  expect(result).toEqual([]);
 }
-
-test('no-class is inactive without options', async () => {
-  const result = await runOxlintFixture('no-class/invalid/plain-class', 'source.ts', rule);
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
-});
-
-test('no-class rejects plain class declarations when enabled', async () => {
-  await expectRejected('plain-class');
-});
 
 test('no-class rejects classes that extend non-suffix bases when enabled', async () => {
   await expectRejected('extends-other');

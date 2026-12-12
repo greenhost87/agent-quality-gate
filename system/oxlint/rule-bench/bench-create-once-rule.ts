@@ -1,4 +1,4 @@
-import { bench, run } from 'mitata';
+import { bench, do_not_optimize, run } from 'mitata';
 import type { Diagnostic, ESTree, Options, Ranged, VisitorWithHooks } from '@oxlint/plugins';
 import type { Program } from 'oxc-parser';
 
@@ -153,6 +153,16 @@ export async function benchSharedAstCreateOnceRules(input: BenchSharedAstInput):
   await run();
 }
 
+function countWalkHits(root: ReturnType<typeof walkProgramRoot>, type: string): number {
+  let hits = 0;
+  walkAst(root, (node) => {
+    if (node.type === type) {
+      hits += 1;
+    }
+  });
+  return hits;
+}
+
 function registerAggregateSameAstBenches(program: Program, label = 'aggregate-same-ast'): void {
   const candidateTypes = [
     'CallExpression',
@@ -170,18 +180,20 @@ function registerAggregateSameAstBenches(program: Program, label = 'aggregate-sa
   const root = walkProgramRoot(program);
 
   bench(`${label}/repeated-whole-program-walks`, () => {
+    let hits = 0;
     for (const type of candidateTypes) {
-      walkAst(root, (node) => {
-        void (node.type === type);
-      });
+      hits += countWalkHits(root, type);
     }
+    do_not_optimize(hits);
   });
 
   bench(`${label}/shared-indexed-dispatch`, () => {
     const index = astIndex(program);
+    let hits = 0;
     for (const type of candidateTypes) {
-      void index.nodesOfType(type).length;
+      hits += index.nodesOfType(type).length;
     }
+    do_not_optimize(hits);
   });
 }
 
@@ -204,11 +216,7 @@ export function measureAggregateSameAst(program: Program): AggregateSameAstResul
   const walkStarted = performance.now();
   let walkHits = 0;
   for (const type of candidateTypes) {
-    walkAst(root, (node) => {
-      if (node.type === type) {
-        walkHits += 1;
-      }
-    });
+    walkHits += countWalkHits(root, type);
   }
   const repeatedWalkMs = performance.now() - walkStarted;
 

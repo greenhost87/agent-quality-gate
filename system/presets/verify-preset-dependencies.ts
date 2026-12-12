@@ -1,4 +1,4 @@
-import { semver } from 'bun';
+import { gte, minVersion, validRange } from 'semver';
 import * as v from 'valibot';
 
 import type {
@@ -10,22 +10,15 @@ import type {
 import type { PresetDependencySection } from './preset-contract.types.js';
 import {
   packageJsonDependencySection,
-  readProjectPackageJson,
   type ProjectPackageJson,
 } from './read-project-package-json.js';
 
-function rangeAdmitsVersion(range: string, version: string): boolean {
-  return semver.satisfies(version, range);
-}
-
-function isExactVersionAtLeast(actual: string, minimum: string): boolean {
-  return semver.satisfies(actual, '*') && semver.order(actual, minimum) >= 0;
-}
-
 function dependencyVersionIsAccepted(dependency: PresetProjectDependency, actual: string): boolean {
+  if (!actual.trim() || !validRange(actual)) return false;
+  const minimum = minVersion(actual);
   return (
-    supportedVersions(dependency).some((version) => rangeAdmitsVersion(actual, version)) ||
-    isExactVersionAtLeast(actual, dependency.version)
+    minimum !== null &&
+    (gte(minimum, dependency.version) || dependency.compatibleVersions?.includes(actual) === true)
   );
 }
 
@@ -59,12 +52,11 @@ function verifyIgnoreScripts(
 }
 
 /** Read-only package.json check. Never mutates the project package.json. */
-export async function verifyPresetDependencies(
-  projectRoot: string,
+export function verifyPresetDependencies(
+  packageJson: ProjectPackageJson | undefined,
   dependencies: readonly PresetProjectDependency[],
   ignoreScripts: readonly string[] = [],
-): Promise<PresetDependencyResult> {
-  const packageJson = await readProjectPackageJson(projectRoot);
+): PresetDependencyResult {
   const violations: PresetDependencyViolation[] = [];
 
   for (const dependency of dependencies) {
