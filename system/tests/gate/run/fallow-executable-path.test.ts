@@ -7,7 +7,7 @@ import { fallowExecutablePath } from '#system/gate/run/verify-tool-run.ts';
 import { getOptionalEnv, setEnv } from '#system/gate/read-env/read-env.ts';
 
 test.serial(
-  'prefers the AQG-home custom Fallow binary and otherwise uses the dependency',
+  'uses the packaged Fallow even with a legacy installation and inherited override',
   async () => {
     const home = await mkdtemp(join(tmpdir(), 'aqg-fallow-home-'));
     const previousHome = getOptionalEnv('AGENT_QUALITY_GATE_HOME');
@@ -18,15 +18,11 @@ test.serial(
       const dependency = fallowExecutablePath();
       expect(dependency.startsWith(home)).toBe(false);
 
-      const override = join(home, 'explicit/bin/fallow');
-      setEnv('FALLOW_PATH', override);
-      expect(fallowExecutablePath()).toBe(override);
-      setEnv('FALLOW_PATH', undefined);
-
       const custom = join(home, 'fallow-custom/bin/fallow');
       await mkdir(join(home, 'fallow-custom/bin'), { recursive: true });
       await writeFile(custom, '');
-      expect(fallowExecutablePath()).toBe(custom);
+      setEnv('FALLOW_PATH', custom);
+      expect(fallowExecutablePath()).toBe(dependency);
     } finally {
       setEnv('AGENT_QUALITY_GATE_HOME', previousHome);
       setEnv('FALLOW_PATH', previousFallowPath);

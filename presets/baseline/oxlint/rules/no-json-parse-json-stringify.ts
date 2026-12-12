@@ -35,6 +35,10 @@ export default defineRule({
   },
   createOnce(context) {
     return {
+      before() {
+        const text = context.sourceCode.text;
+        return text.includes('JSON') || text.includes('\\u');
+      },
       CallExpression(node) {
         const parseCall = jsonMethodCall(node, 'parse');
         if (parseCall === null) {

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { phoenixOptions, runOxlintFixture } from './run-oxlint';
+import { phoenixOptions, runRule } from './run-rule';
 
 const placementMessage = 'Place production modules in a named package instead of the project root.';
 const privateAppMessage = 'Package "app" is private; import it only from inside that package.';
@@ -10,23 +10,21 @@ const dependencyMessage = 'Package "media" must not import package "orders".';
 const privateAppOptions = { ...phoenixOptions, privatePackages: ['app'] };
 
 test('package boundaries reject unclassified root production modules', async () => {
-  const result = await runOxlintFixture(
+  const result = await runRule(
     'package-boundaries/invalid/unclassified-root',
     'inventory.ts',
     phoenixOptions,
   );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(placementMessage);
+  expect(result).toContain(placementMessage);
 });
 
 test('package boundaries ignore package-boundaries.json in the target project', async () => {
-  const result = await runOxlintFixture(
+  const result = await runRule(
     'package-boundaries/invalid/ignored-project-json',
     'inventory.ts',
     phoenixOptions,
   );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(placementMessage);
+  expect(result).toContain(placementMessage);
 });
 
 test('package boundaries allow configured root entrypoints and shared modules', async () => {
@@ -37,24 +35,18 @@ test('package boundaries allow configured root entrypoints and shared modules', 
     ['validation', 'validation.ts'],
     ['next-config', 'next.config.ts'],
   ] as const) {
-    const result = await runOxlintFixture(
-      `package-boundaries/valid/${fixture}`,
-      entry,
-      phoenixOptions,
-    );
-    expect(result.output).toBe('');
-    expect(result.status).toBe(0);
+    const result = await runRule(`package-boundaries/valid/${fixture}`, entry, phoenixOptions);
+    expect(result).toEqual([]);
   }
 });
 
 test('package boundaries reject undeclared cross-package dependencies', async () => {
-  const result = await runOxlintFixture(
+  const result = await runRule(
     'package-boundaries/invalid/undeclared-dependency',
     'media/media-service.ts',
     phoenixOptions,
   );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(dependencyMessage);
+  expect(result).toContain(dependencyMessage);
 });
 
 test('package boundaries allow own-package, shared, infrastructure, and declared package dependencies', async () => {
@@ -65,13 +57,8 @@ test('package boundaries allow own-package, shared, infrastructure, and declared
     ['declared-dependency', 'fabrics/editor-data.ts'],
     ['shopify-dependency', 'orders/order-sync.ts'],
   ] as const) {
-    const result = await runOxlintFixture(
-      `package-boundaries/valid/${fixture}`,
-      entry,
-      phoenixOptions,
-    );
-    expect(result.output).toBe('');
-    expect(result.status).toBe(0);
+    const result = await runRule(`package-boundaries/valid/${fixture}`, entry, phoenixOptions);
+    expect(result).toEqual([]);
   }
 });
 
@@ -81,13 +68,8 @@ test('package boundaries allow composition and infrastructure layers to depend o
     ['composition-components', 'components/features/orders/order-list.tsx'],
     ['composition-system', 'system/database/orders/order-list.dao.ts'],
   ] as const) {
-    const result = await runOxlintFixture(
-      `package-boundaries/valid/${fixture}`,
-      entry,
-      phoenixOptions,
-    );
-    expect(result.output).toBe('');
-    expect(result.status).toBe(0);
+    const result = await runRule(`package-boundaries/valid/${fixture}`, entry, phoenixOptions);
+    expect(result).toEqual([]);
   }
 });
 
@@ -97,45 +79,37 @@ test('package boundaries reject imports of private packages from outside that pa
     ['private-package-app', 'app/visual/page.tsx'],
     ['private-package-relative', 'tests/edge-routing.test.ts'],
   ] as const) {
-    const result = await runOxlintFixture(
-      `package-boundaries/invalid/${fixture}`,
-      entry,
-      privateOptions,
-    );
-    expect(result.status).not.toBe(0);
-    expect(result.output).toContain(privatePackageMessage);
+    const result = await runRule(`package-boundaries/invalid/${fixture}`, entry, privateOptions);
+    expect(result).toContain(privatePackageMessage);
   }
 });
 
 test('package boundaries allow imports inside a private package', async () => {
-  const result = await runOxlintFixture(
+  const result = await runRule(
     'package-boundaries/valid/private-package-internal',
     'visual/edge-routing/use.ts',
     { ...phoenixOptions, privatePackages: ['visual'] },
   );
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+  expect(result).toEqual([]);
 });
 
 test('package boundaries reject imports of private composition roots from outside', async () => {
   const privateOptions = { ...phoenixOptions, privatePackages: ['app'] };
-  const result = await runOxlintFixture(
+  const result = await runRule(
     'package-boundaries/invalid/private-composition-root',
     'visual/auto-layout/use.ts',
     privateOptions,
   );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(privateAppMessage);
+  expect(result).toContain(privateAppMessage);
 });
 
 test('package boundaries allow imports inside a private composition root', async () => {
-  const result = await runOxlintFixture(
+  const result = await runRule(
     'package-boundaries/valid/private-composition-internal',
     'app/workflow-editor/use.ts',
     privateAppOptions,
   );
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+  expect(result).toEqual([]);
 });
 
 test('package boundaries allow root tests and helpers to import private app', async () => {
@@ -147,13 +121,8 @@ test('package boundaries allow root tests and helpers to import private app', as
     ['private-app-from-e2e-helper-import', 'tests/e2e/helper.ts'],
     ['private-app-relative-from-tests', 'tests/components/card.test.ts'],
   ] as const) {
-    const result = await runOxlintFixture(
-      `package-boundaries/valid/${fixture}`,
-      entry,
-      privateAppOptions,
-    );
-    expect(result.output).toBe('');
-    expect(result.status).toBe(0);
+    const result = await runRule(`package-boundaries/valid/${fixture}`, entry, privateAppOptions);
+    expect(result).toEqual([]);
   }
 });
 
@@ -164,13 +133,8 @@ test('package boundaries reject private app imports from production and non-root
     ['private-app-from-tests-other', 'tests-other/example.ts'],
     ['private-app-from-testlike-name', 'system/card.test.ts'],
   ] as const) {
-    const result = await runOxlintFixture(
-      `package-boundaries/invalid/${fixture}`,
-      entry,
-      privateAppOptions,
-    );
-    expect(result.status).not.toBe(0);
-    expect(result.output).toContain(privateAppMessage);
+    const result = await runRule(`package-boundaries/invalid/${fixture}`, entry, privateAppOptions);
+    expect(result).toContain(privateAppMessage);
   }
 });
 
@@ -180,24 +144,18 @@ test('package boundaries reject production imports of root tests modules', async
     ['app-imports-tests', 'app/page.ts'],
     ['production-reexports-tests', 'system/example.ts'],
   ] as const) {
-    const result = await runOxlintFixture(
-      `package-boundaries/invalid/${fixture}`,
-      entry,
-      privateAppOptions,
-    );
-    expect(result.status).not.toBe(0);
-    expect(result.output).toContain(testsImportMessage);
+    const result = await runRule(`package-boundaries/invalid/${fixture}`, entry, privateAppOptions);
+    expect(result).toContain(testsImportMessage);
   }
 });
 
 test('package boundaries keep other private packages closed to root tests', async () => {
-  const result = await runOxlintFixture(
+  const result = await runRule(
     'package-boundaries/invalid/private-other-from-tests',
     'tests/edge.test.ts',
     { ...phoenixOptions, privatePackages: ['visual'] },
   );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(privatePackageMessage);
+  expect(result).toContain(privatePackageMessage);
 });
 
 test('package boundaries have no hidden root-module defaults', async () => {
@@ -205,8 +163,7 @@ test('package boundaries have no hidden root-module defaults', async () => {
     ['package-boundaries/valid/default-config', 'config.ts'],
     ['package-boundaries/invalid/default-next-config', 'next.config.ts'],
   ] as const) {
-    const result = await runOxlintFixture(fixture, entry);
-    expect(result.status).not.toBe(0);
-    expect(result.output).toContain(placementMessage);
+    const result = await runRule(fixture, entry);
+    expect(result).toContain(placementMessage);
   }
 });

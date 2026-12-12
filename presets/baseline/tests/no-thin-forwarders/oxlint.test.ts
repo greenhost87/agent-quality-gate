@@ -1,20 +1,18 @@
 import { expect, test } from 'bun:test';
 
-import { runOxlintFixture } from 'agent-quality-gate/internal/presets/baseline/tests/support/run-oxlint.ts';
+import { runRule } from '../support/run-rule.ts';
 
 const rule = 'aqg/no-thin-forwarders';
 const forbidden = 'Do not wrap calls in thin forwarder';
 
 async function expectRejected(fixture: string) {
-  const result = await runOxlintFixture(`no-thin-forwarders/invalid/${fixture}`, 'source.ts', rule);
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(forbidden);
+  const result = await runRule(`no-thin-forwarders/invalid/${fixture}`, 'source.ts', rule);
+  expect(result.join('\n')).toContain(forbidden);
 }
 
 async function expectAllowed(fixture: string) {
-  const result = await runOxlintFixture(`no-thin-forwarders/valid/${fixture}`, 'source.ts', rule);
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+  const result = await runRule(`no-thin-forwarders/valid/${fixture}`, 'source.ts', rule);
+  expect(result).toEqual([]);
 }
 
 test('no-thin-forwarders rejects arrow thin forwarders in object properties', async () => {

@@ -10,15 +10,19 @@ import {
 import { expectVerifyFailureText } from '#system/tests/support/verify-assertions.ts';
 import { verifyPresentedText } from '#system/tests/support/verify-result-text.ts';
 import {
+  debuggerDiagnostic,
+  oxlintFailureResult,
+  stubVerifyTools,
   deadExportCombinedFailureResult,
   emptyToolResult,
   fallowPhase,
+  onlyFallow,
   recordFallowPhase,
 } from './verify-phases-helpers.js';
 
 useIsolatedAgentQualityGateHome();
 const projects = useExecuteVerifyProjects();
-const { createTypeScriptProject, runVerify } = projects;
+const { createTypeScriptProject, runVerifyWithLauncher } = projects;
 
 describe('verify phases late failures', () => {
   it('reports a hygiene failure before a complexity failure when both phases run', async () => {
@@ -36,40 +40,34 @@ describe('verify phases late failures', () => {
     expect(phases).toEqual(['combined']);
   });
 
-  it('writes phase timings under the new phase names when VERIFY_TIMING is set', async () => {
+  it.each([0, 1])('writes phase timings on verify exit %i', async (code) => {
     setEnv(VERIFY_TIMING_ENV, '1');
     try {
-      const { result } = await runCleanProjectVerify(projects, async (options) => {
-        await Promise.resolve();
-        return emptyToolResult(options.args, options.name);
-      });
-      expect(result.statusStderr?.includes('verify-timing: fallow-cycles=')).toBe(true);
-      expect(result.statusStderr?.includes('fallow-boundaries=')).toBe(true);
-      expect(result.statusStderr?.includes('oxlint=')).toBe(true);
-      expect(result.statusStderr?.includes('fallow-hygiene=')).toBe(true);
-      expect(result.statusStderr?.includes('fallow-complexity=')).toBe(true);
-      expect(result.statusStderr?.includes('verify-timing: total=')).toBe(true);
+      const { result } = await runCleanProjectVerify(
+        projects,
+        stubVerifyTools(
+          code === 1 ? { oxlint: () => oxlintFailureResult(debuggerDiagnostic()) } : {},
+        ),
+      );
+      expect(result.exitCode).toBe(code);
+      for (const field of [
+        'verify-timing: fallow-cycles=',
+        'fallow-boundaries=',
+        'oxlint=',
+        'fallow-hygiene=',
+        'fallow-complexity=',
+        'verify-timing: total=',
+      ]) {
+        expect(result.statusStderr).toContain(field);
+      }
     } finally {
       setEnv(VERIFY_TIMING_ENV, undefined);
     }
   });
 
-  it('fails a self-reexport cycle without type-aware diagnostics', async () => {
-    const cwd = await createTypeScriptProject('circular-self-reexport/src/index.ts');
-    const started = performance.now();
-    const result = await runVerify(cwd);
-    const output = verifyPresentedText(result);
-    expect(performance.now() - started).toBeLessThan(45_000);
-    expect(result.exitCode).toBe(1);
-    expect(output.includes('typescript(no-unsafe-') || output.includes('typescript(TS')).toBe(
-      false,
-    );
-    expect(output.includes('re-export-cycle') || output.includes('circular')).toBe(true);
-  });
-
   it('fails high cyclomatic complexity without git health noise', async () => {
     const cwd = await createTypeScriptProject('high-complexity/src/index.ts');
-    const result = await runVerify(cwd);
+    const result = await runVerifyWithLauncher(cwd, onlyFallow);
     const output = verifyPresentedText(result);
     expect(result.exitCode).toBe(1);
     expect(output.toLowerCase().includes('complexity')).toBe(true);

@@ -1,10 +1,13 @@
 import * as v from 'valibot';
 
-import { applyConfiguredRule } from 'agent-quality-gate/shared/oxlint';
-import type { OxlintRuleSetting } from 'agent-quality-gate/shared/oxlint';
-import type { CheckHint, Diagnostic } from 'agent-quality-gate/shared/verify';
+import {
+  applyConfiguredRule,
+  type OxlintRuleSetting,
+  type CheckHint,
+  type Diagnostic,
+} from 'agent-quality-gate/shared/preset';
 
-import { TYPEOF_OBJECT_MODES, type TypeofObjectMode } from './oxlint/no-typeof-object.ts';
+import { TYPEOF_OBJECT_MODES, type TypeofObjectMode } from './typeof-object-mode.ts';
 
 const HINT_RULE_IDS = new Set([
   'bun-parse/no-handmade-json-types',

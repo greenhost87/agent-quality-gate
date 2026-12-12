@@ -1,21 +1,19 @@
 import { expect, test } from 'bun:test';
 
-import { runOxlintFixture } from './run-oxlint.ts';
+import { runRule } from './run-rule.ts';
 
 const rule = 'bun-parse/scripts-boundaries';
 const scriptsImportMessage =
   'Configured script directories are CLI-only; move shared parse helpers to production modules.';
 
 async function expectRejected(fixture: string, entry: string) {
-  const result = await runOxlintFixture(`scripts-boundaries/invalid/${fixture}`, entry, rule);
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(scriptsImportMessage);
+  const result = await runRule(`scripts-boundaries/invalid/${fixture}`, entry, rule);
+  expect(result).toContain(scriptsImportMessage);
 }
 
 async function expectAllowed(fixture: string, entry: string) {
-  const result = await runOxlintFixture(`scripts-boundaries/valid/${fixture}`, entry, rule);
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+  const result = await runRule(`scripts-boundaries/valid/${fixture}`, entry, rule);
+  expect(result).toEqual([]);
 }
 
 test('scripts-boundaries rejects @/scripts imports outside scripts/', async () => {

@@ -16,6 +16,15 @@ describe('no-raw-json-parse before skip', () => {
     expect(visitors.before?.()).toBe(false);
   });
 
+  it('skips serialization but keeps escaped parse calls in the same rule instance', () => {
+    const context = createBenchRuleContext(noRawJsonParseBench.ruleId);
+    const visitors = requireCreateOnceRule(noRawJsonParseBench.rule)(context);
+    context.state.code = 'JSON.stringify(data);';
+    expect(visitors.before?.()).toBe(false);
+    context.state.code = 'JSON.p\\u0061rse(input);';
+    expect(visitors.before?.()).toBeUndefined();
+  });
+
   it('does not skip when scanning via visitors', () => {
     const createOnce = requireCreateOnceRule(noRawJsonParseBench.rule);
     const context = createBenchRuleContext(noRawJsonParseBench.ruleId);

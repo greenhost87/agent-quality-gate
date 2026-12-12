@@ -6,6 +6,15 @@ import * as v from 'valibot';
 import { agentQualityGateHome } from '../agent-quality-gate-home.js';
 import { invalidProjectRelativeEntries } from '../entries/entries.js';
 import { findLinkedCheckoutProject } from '../linked-checkout/linked-checkout.js';
+import {
+  isPresetName,
+  BaselinePresetSchema,
+  IncludePathsSchema,
+  PackagePolicySchema,
+  LintOverridesSchema,
+  TestRunnerSchema,
+  type ProjectPolicy,
+} from '../project-policy/project-policy.js';
 import { packagedGlobalConfigTemplatePath } from '../packaged-assets/packaged-assets.js';
 import { canonicalizePath, pathIsInside, selectDeepestRoot } from '#system/process/files/paths.js';
 import { isResolvablePresetName } from '#system/presets/preset-catalog.js';
@@ -25,7 +34,7 @@ const StringArraySchema = v.pipe(
   ),
 );
 
-function defaultGlobalConfigPath(): string {
+export function defaultGlobalConfigPath(): string {
   return join(agentQualityGateHome(), 'config.yaml');
 }
 
@@ -45,6 +54,9 @@ function resolvePresetSections(input: LoosePresets): ResolvedPresetSections {
   const presets: string[] = [];
   const presetConfig: Record<string, object> = {};
   for (const [name, config] of Object.entries(input.presets)) {
+    if (name === 'playwright-scenarios' && isPlainObject(config) && config.enabled === false) {
+      continue;
+    }
     if (isResolvablePresetName(name)) {
       presets.push(name);
     }
@@ -64,19 +76,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return v.is(v.looseObject({}), value);
 }
 
-function parsePresetConfigBag(raw: object | undefined): Record<string, object> {
-  if (raw === undefined) {
-    return {};
-  }
-  const result: Record<string, object> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (isPlainObject(value)) {
-      result[key] = value;
-    }
-  }
-  return result;
-}
-
 const AutoFixSchema = v.strictObject({
   oxlint: v.optional(v.boolean()),
   fallow: v.optional(v.boolean()),
@@ -87,26 +86,9 @@ function hasInvalidProjectOptionShapes(raw: ProjectRaw): boolean {
     raw.presets !== undefined &&
     !v.safeParse(UnknownArraySchema, raw.presets).success &&
     !isPlainObject(raw.presets);
-  const presetConfigInvalid = raw.presetConfig !== undefined && !isPlainObject(raw.presetConfig);
-  const intrinsicInteractionsInvalid =
-    raw.intrinsicInteractions !== undefined &&
-    !v.safeParse(v.array(v.looseObject({})), raw.intrinsicInteractions).success;
-  const lifecycleCallbacksInvalid =
-    raw.lifecycleCallbacks !== undefined &&
-    !v.safeParse(v.array(v.string()), raw.lifecycleCallbacks).success;
-  const actionCompatibilityInvalid =
-    raw.actionCompatibility !== undefined &&
-    !v.safeParse(v.record(v.string(), v.array(v.string())), raw.actionCompatibility).success;
   const autoFixInvalid =
     raw.autoFix !== undefined && !v.safeParse(AutoFixSchema, raw.autoFix).success;
-  return (
-    presetsInvalid ||
-    presetConfigInvalid ||
-    intrinsicInteractionsInvalid ||
-    lifecycleCallbacksInvalid ||
-    actionCompatibilityInvalid ||
-    autoFixInvalid
-  );
+  return presetsInvalid || autoFixInvalid;
 }
 
 function projectFromRaw(raw: ProjectRaw): GlobalProject | null {
@@ -119,44 +101,42 @@ function projectFromRaw(raw: ProjectRaw): GlobalProject | null {
   }
   const ignorePatterns = nonEmptyStringArray({ items: raw.ignorePatterns });
   if (hasInvalidProjectOptionShapes(raw)) return null;
-  const intrinsicInteractions = v.safeParse(v.array(v.looseObject({})), raw.intrinsicInteractions);
-  const lifecycleCallbacks = v.safeParse(v.array(v.string()), raw.lifecycleCallbacks);
-  const actionCompatibility = v.safeParse(
-    v.record(v.string(), v.array(v.string())),
-    raw.actionCompatibility,
-  );
   const presetSections = resolvePresetSections(raw);
-  const legacyPresetConfig = parsePresetConfigBag(
-    isPlainObject(raw.presetConfig) ? raw.presetConfig : undefined,
-  );
   const autoFix = v.safeParse(AutoFixSchema, raw.autoFix);
   const project: GlobalProject = {
     root: canonicalizePath(raw.root),
+    ...v.parse(PackagePolicySchema, raw),
     entries,
     presets: presetSections.presets,
-    presetConfig: { ...legacyPresetConfig, ...presetSections.presetConfig },
+    presetConfig: presetSections.presetConfig,
     warnings: [],
     ...(autoFix.success ? { autoFix: autoFix.output } : {}),
     ...(ignorePatterns === undefined ? {} : { ignorePatterns }),
-    ...(intrinsicInteractions.success
-      ? { intrinsicInteractions: intrinsicInteractions.output }
-      : {}),
-    ...(lifecycleCallbacks.success ? { lifecycleCallbacks: lifecycleCallbacks.output } : {}),
-    ...(actionCompatibility.success ? { actionCompatibility: actionCompatibility.output } : {}),
+    ...(raw.baselinePreset === undefined ? {} : { baselinePreset: raw.baselinePreset }),
+    ...(raw.testRunner === undefined ? {} : { testRunner: raw.testRunner }),
+    uiInventory: raw.uiInventory,
+    ...(raw.includePaths === undefined ? {} : { includePaths: raw.includePaths }),
+    ...(raw.lintOverrides === undefined ? {} : { lintOverrides: raw.lintOverrides }),
   };
   project.warnings = collectPresetConflictWarnings(project);
   return project;
 }
 
 const ProjectSchemaRaw = v.looseObject({
+  ...PackagePolicySchema.entries,
   root: v.optional(v.string()),
   entries: v.optional(v.array(v.unknown())),
   presets: v.optional(v.unknown()),
   ignorePatterns: v.optional(v.array(v.unknown())),
-  intrinsicInteractions: v.optional(v.unknown()),
-  lifecycleCallbacks: v.optional(v.unknown()),
-  actionCompatibility: v.optional(v.unknown()),
-  presetConfig: v.optional(v.unknown()),
+  baselinePreset: v.optional(BaselinePresetSchema),
+  testRunner: v.optional(TestRunnerSchema),
+  uiInventory: v.optional(v.boolean()),
+  includePaths: v.optional(IncludePathsSchema),
+  lintOverrides: v.optional(LintOverridesSchema),
+  intrinsicInteractions: v.optional(v.never()),
+  lifecycleCallbacks: v.optional(v.never()),
+  actionCompatibility: v.optional(v.never()),
+  presetConfig: v.optional(v.never()),
   autoFix: v.optional(v.unknown()),
 });
 
@@ -212,10 +192,10 @@ const GlobalQualityGateConfigSchema = v.pipe(
         continue;
       }
       const project = parsed.output;
-      if (project === null || roots.has(project.root)) {
+      if (project === null || roots.has(join(project.root, project.scope ?? ''))) {
         continue;
       }
-      roots.add(project.root);
+      roots.add(join(project.root, project.scope ?? ''));
       projects.push(project);
     }
     const warnings = projects.flatMap((project) => project.warnings);
@@ -261,6 +241,52 @@ export async function createGlobalQualityGateConfig(
   return configPath;
 }
 
+const cliPresetName = v.pipe(v.string(), v.check(isPresetName));
+const cliPolicy = v.looseObject({
+  entries: v.optional(v.array(v.pipe(v.string(), v.trim(), v.nonEmpty()))),
+  presets: v.optional(
+    v.union([v.array(cliPresetName), v.record(cliPresetName, v.looseObject({}))]),
+  ),
+  ignorePatterns: v.optional(v.array(v.string())),
+});
+function validatePresetNames(policy: v.InferOutput<typeof cliPolicy>, label: string): void {
+  if (policy.presetConfig !== undefined)
+    throw new Error('Unsupported presetConfig in ' + label + '. Move options to presets.<name>.');
+  const presets = policy.presets;
+  const names = v.is(v.array(v.string()), presets)
+    ? presets
+    : Object.keys(isMergeableObject(presets) ? presets : {});
+  for (const name of names) {
+    if (isResolvablePresetName(name)) continue;
+    const hint =
+      name === 'module-placement'
+        ? '. Use presets.layout.placement.'
+        : name === 'packages'
+          ? '. Use presets.layout.packages.'
+          : '';
+    throw new Error('Unknown preset "' + name + '" in ' + label + hint);
+  }
+}
+
+export function parseCliConfig(text: string): GlobalQualityGateConfig {
+  const raw = YAML.parse(text);
+  const input = v.parse(
+    v.looseObject({ projects: v.array(cliPolicy), projectDefaults: v.optional(cliPolicy) }),
+    raw,
+  );
+  if (input.projectDefaults) validatePresetNames(input.projectDefaults, 'projectDefaults');
+  for (const project of input.projects) validatePresetNames(project, String(project.root));
+  const config = v.parse(GlobalQualityGateConfigSchema, raw);
+  if (input.projects.length !== config.projects.length)
+    throw new Error('Invalid or duplicate project. Check root, entries and project options.');
+  return config;
+}
+
+export function normalizeGlobalQualityGateConfig(value: object): GlobalQualityGateConfig {
+  const result = v.safeParse(GlobalQualityGateConfigSchema, value);
+  return result.success ? result.output : { projects: [], warnings: [] };
+}
+
 export async function readGlobalQualityGateConfig(
   configPath = defaultGlobalConfigPath(),
 ): Promise<GlobalQualityGateConfig> {
@@ -268,11 +294,10 @@ export async function readGlobalQualityGateConfig(
     return { projects: [], warnings: [] };
   }
   try {
-    const result = v.safeParse(
-      GlobalQualityGateConfigSchema,
-      YAML.parse(await readTextFile(configPath)),
-    );
-    return result.success ? result.output : { projects: [], warnings: [] };
+    const raw = YAML.parse(await readTextFile(configPath));
+    return isPlainObject(raw)
+      ? normalizeGlobalQualityGateConfig(raw)
+      : { projects: [], warnings: [] };
   } catch {
     return { projects: [], warnings: [] };
   }
@@ -302,31 +327,24 @@ type ResolvedPresetSections = {
   presetConfig: Record<string, object>;
 };
 
-export type ProjectRaw = {
+export interface ProjectRaw extends ProjectPolicy {
   root?: string;
   entries?: readonly unknown[];
   presets?: unknown;
   ignorePatterns?: readonly unknown[];
-  intrinsicInteractions?: unknown;
-  lifecycleCallbacks?: unknown;
-  actionCompatibility?: unknown;
-  presetConfig?: unknown;
   autoFix?: unknown;
-};
+}
 
-export type GlobalProject = {
+export interface GlobalProject extends ProjectPolicy {
   root: string;
   entries: string[];
   presets: string[];
   ignorePatterns?: string[];
   autoFix?: { oxlint?: boolean; fallow?: boolean };
-  intrinsicInteractions?: Record<string, unknown>[];
-  lifecycleCallbacks?: string[];
-  actionCompatibility?: Record<string, string[]>;
   presetConfig: Record<string, object>;
   /** Soft config warnings (e.g. packages + playwright allowlist conflicts). */
   warnings: string[];
-};
+}
 
 export type VerifySettings = {
   /** Ordered oxlint output group ids; first non-empty group gates the run. */

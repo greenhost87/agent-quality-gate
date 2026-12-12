@@ -1,6 +1,6 @@
 # Preset: `config`
 
-Single gateway for environment variables. Application code never reads `process.env` directly; it goes through the managed environment helper. Its default path is `system/config/environment.ts`; `presetConfig.config.environmentPath` can relocate it.
+Single gateway for environment variables. Application code never reads `process.env` directly; it goes through the managed environment helper. Its default path is `system/config/environment.ts`; `presets.config.environmentPath` can relocate it.
 
 ## What it installs
 
@@ -29,7 +29,7 @@ flowchart LR
   end
 ```
 
-Verify checks the configured environment file against the preset `contentHash` and refreshes the example under `.aqg/config/<environmentPath>`. Copy the example into place when the file is missing or drifted. Keep project-specific typed getters in your own `configLoader.ts` (or equivalent) that call the shared helpers (`getRequiredEnv`, `getBooleanEnv`, …).
+Verify checks the configured environment file against the preset byte and syntax hashes and refreshes the example under `.aqg/config/<environmentPath>`. Copy the example into place when the file is missing or drifted. Keep project-specific typed getters in your own `configLoader.ts` (or equivalent) that call the shared helpers (`getRequiredEnv`, `getBooleanEnv`, …).
 
 ## Boundary rule
 
@@ -62,8 +62,6 @@ To keep the managed helper inside an application source tree, configure a projec
 
 ```yaml
 presets:
-  - config
-presetConfig:
   config:
     environmentPath: src/server/config/environment.ts
 ```

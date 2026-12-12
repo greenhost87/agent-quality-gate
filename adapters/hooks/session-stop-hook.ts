@@ -4,11 +4,13 @@ import { transcriptEndsWithAskUserQuestion } from '../claude/transcript-ask-user
 
 import { transcriptEndsWithAskUserInput } from '../codex/transcript-ask-user-input.js';
 import { handleSessionStopQualityGate } from './handle-session-stop-quality-gate.js';
-import type { RegisterQualityGateOptions } from '#system/gate/quality-gate-run/quality-gate-run.js';
+import type { AdapterGateOptions } from './adapter-gate.js';
 import { runSessionStopHookMain } from './run-session-stop-hook.js';
 import { SessionStopHookBaseSchema } from './session-stop-hook-input.js';
 import type { StopSessionHarness } from './stop-session-attempts.js';
 export type CodexStopHookInput = {
+  hook_event_name?: string;
+  agent_id?: string;
   cwd: string;
   session_id: string;
   transcript_path: string | null;
@@ -21,6 +23,8 @@ export type CodexStopHookOutput = {
 };
 
 export type ClaudeStopHookInput = {
+  hook_event_name?: string;
+  agent_id?: string;
   cwd: string;
   session_id: string;
   transcript_path: string;
@@ -29,6 +33,8 @@ export type ClaudeStopHookInput = {
 };
 
 export type ClaudeStopHookOutput = {
+  decision?: 'block';
+  reason?: string;
   hookSpecificOutput?: {
     hookEventName: 'Stop';
     additionalContext: string;
@@ -70,10 +76,23 @@ function codexContinuation(message: string): CodexStopHookOutput {
   };
 }
 
+async function handleSubagent(
+  input: CodexStopHookInput,
+  options: AdapterGateOptions,
+  harness: StopSessionHarness,
+) {
+  return handleSessionStopQualityGate(
+    { ...input, session_id: input.session_id + ':subagent:' + (input.agent_id ?? 'unknown') },
+    { ...options, readOnly: true },
+    { harness, shouldSkip: () => false, formatContinuation: codexContinuation },
+  );
+}
+
 export async function handleClaudeStop(
   input: ClaudeStopHookInput,
-  options: RegisterQualityGateOptions = {},
+  options: AdapterGateOptions = {},
 ): Promise<ClaudeStopHookOutput> {
+  if (input.hook_event_name === 'SubagentStop') return handleSubagent(input, options, 'claude');
   return handleSessionStopQualityGate(input, options, {
     harness: 'claude',
     shouldSkip: () =>
@@ -85,8 +104,9 @@ export async function handleClaudeStop(
 
 export async function handleCodexStop(
   input: CodexStopHookInput,
-  options: RegisterQualityGateOptions = {},
+  options: AdapterGateOptions = {},
 ): Promise<CodexStopHookOutput> {
+  if (input.hook_event_name === 'SubagentStop') return handleSubagent(input, options, 'codex');
   return handleSessionStopQualityGate(input, options, {
     harness: 'codex',
     shouldSkip: () =>
@@ -104,17 +124,21 @@ function parseHarnessArg(argv: readonly string[]): StopSessionHarness | undefine
   return undefined;
 }
 
-if (import.meta.main) {
-  const harness = parseHarnessArg(process.argv.slice(2));
+export async function runSessionStopHook(argv: readonly string[]): Promise<void> {
+  const harness = parseHarnessArg(argv);
   if (harness === 'claude') {
-    void runSessionStopHookMain(
+    await runSessionStopHookMain(
       (value) => (isClaudeStopHookInput(value) ? value : undefined),
       handleClaudeStop,
     );
   } else if (harness === 'codex') {
-    void runSessionStopHookMain(
+    await runSessionStopHookMain(
       (value) => (isCodexStopHookInput(value) ? value : undefined),
       handleCodexStop,
     );
   }
+}
+
+if (import.meta.main) {
+  await runSessionStopHook(process.argv.slice(2));
 }

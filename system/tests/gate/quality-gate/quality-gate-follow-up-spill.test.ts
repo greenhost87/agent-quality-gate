@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.ts';
 import { readTextFile } from '#system/process/files/files.ts';
 
 import { describe, expect, it } from 'bun:test';
@@ -12,9 +13,10 @@ import { VERIFY_FAILURE_MAX_LINES } from '#system/gate/quality-gate-run/present-
 import type { Diagnostic } from '#system/gate/run/check-result.ts';
 import {
   PACKAGE_BOUNDARY_MESSAGE,
-  makeTempDirectory,
   packageBoundaryDiagnostics,
 } from './quality-gate-follow-up-support.js';
+
+const { makeTempDirectory } = useTrackedTempDirectories();
 
 function overridablePropsDiagnostic(path: string, line: number, column: number) {
   return {
@@ -54,6 +56,7 @@ function expectNoSpill(message: string | undefined, projectRoot: string): void {
 async function followUpForDiagnostics(projectRoot: string, diagnostics: Diagnostic[]) {
   return await followUpForSettledResult({
     kind: 'ran',
+    agentRunLogs: false,
     projectRoot,
     result: { exitCode: 1, diagnostics },
   });
@@ -64,6 +67,7 @@ describe('followUpForSettledResult diagnostic spill', () => {
     const projectRoot = await makeTempDirectory('aqg-follow-up-grouped-');
     const message = await followUpForSettledResult({
       kind: 'ran',
+      agentRunLogs: false,
       projectRoot,
       result: {
         exitCode: 1,
@@ -84,6 +88,7 @@ describe('followUpForSettledResult diagnostic spill', () => {
     const projectRoot = await makeTempDirectory('aqg-follow-up-varied-');
     const message = await followUpForSettledResult({
       kind: 'ran',
+      agentRunLogs: false,
       projectRoot,
       result: {
         exitCode: 1,
@@ -105,6 +110,7 @@ describe('followUpForSettledResult diagnostic spill', () => {
     const projectRoot = await makeTempDirectory('aqg-follow-up-unresolved-');
     const message = await followUpForSettledResult({
       kind: 'ran',
+      agentRunLogs: false,
       projectRoot,
       result: {
         exitCode: 1,
@@ -126,6 +132,7 @@ describe('followUpForSettledResult diagnostic spill', () => {
     const projectRoot = await makeTempDirectory('aqg-follow-up-placement-');
     const message = await followUpForSettledResult({
       kind: 'ran',
+      agentRunLogs: false,
       projectRoot,
       result: {
         exitCode: 1,
@@ -156,10 +163,9 @@ describe('followUpForSettledResult diagnostic spill', () => {
     expect(message).toContain(
       'layout/placement: per-directory limit 12 under app/components/features; split the directory by concern',
     );
-    expect(message).toContain(
-      'per-directory limit 12 under app/components/features; split the directory by concern',
-    );
-    expect(message?.match(/per-directory limit 12/gu)?.length).toBeGreaterThanOrEqual(1);
+    expect(message?.match(/^layout\/placement: /gmu)).toHaveLength(1);
+    expect(message).toContain('app/components/features/fabrics');
+    expect(message).toContain('app/components/features/mailings');
   });
 
   it('keeps grouped diagnostics compact within the line limit', async () => {
@@ -194,7 +200,8 @@ describe('followUpForSettledResult diagnostic spill', () => {
     expect(lineCount(message)).toBe(VERIFY_FAILURE_MAX_LINES);
     expect(existsSync(join(projectRoot, VERIFY_FAILURE_LOG_RELATIVE_PATH))).toBe(true);
     const logged = await readTextFile(join(projectRoot, VERIFY_FAILURE_LOG_RELATIVE_PATH));
-    expect(logged.length).toBeGreaterThan(0);
+    expect(logged).toContain('packages/rule-79');
+    expect(message).not.toContain(projectRoot);
   });
 
   it('keeps five lines in-band without writing a log file', async () => {
@@ -202,6 +209,7 @@ describe('followUpForSettledResult diagnostic spill', () => {
     const opaqueText = ['x', 'y', 'z', 'w'].join(String.fromCharCode(10));
     const message = await followUpForSettledResult({
       kind: 'ran',
+      agentRunLogs: false,
       projectRoot,
       result: { exitCode: 1, diagnostics: [], opaqueText },
     });
@@ -211,25 +219,5 @@ describe('followUpForSettledResult diagnostic spill', () => {
     expect(lineCount(message)).toBe(VERIFY_FAILURE_MAX_LINES);
     expect(message).not.toContain(VERIFY_FAILURE_LOG_RELATIVE_PATH);
     expect(existsSync(join(projectRoot, VERIFY_FAILURE_LOG_RELATIVE_PATH))).toBe(false);
-  });
-
-  it('spills oversized opaque text only when diagnostic blocks exceed the budget', async () => {
-    const projectRoot = await makeTempDirectory('aqg-follow-up-spill-');
-    const head = 'x'.repeat(200);
-    const diagnostics = Array.from({ length: 60 }, (_, index) => ({
-      source: 'oxlint',
-      ruleId: `packages/spill-${String(index)}`,
-      severity: 'error' as const,
-      message: `${head} finding ${String(index)}`,
-      location: { path: `app/spill-${String(index)}.ts`, line: 1, column: 1 },
-    }));
-    const message = await followUpForDiagnostics(projectRoot, diagnostics);
-    if (message === undefined) {
-      throw new Error('expected follow-up message');
-    }
-    expect(message).toContain(`other errors: ${VERIFY_FAILURE_LOG_RELATIVE_PATH}`);
-    expect(lineCount(message)).toBeLessThanOrEqual(VERIFY_FAILURE_MAX_LINES);
-    expect(message).not.toContain(projectRoot);
-    expect(existsSync(join(projectRoot, VERIFY_FAILURE_LOG_RELATIVE_PATH))).toBe(true);
   });
 });

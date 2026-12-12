@@ -42,7 +42,8 @@ export function isSqliteSqlCall(node: ESTree.CallExpression): boolean {
 
 export function buildSqliteFileFlags(
   relativePath: string,
-  databaseDirectory = 'system/database',
+  databaseDirectory: string,
+  testDatabasePath: string,
 ): SqliteFileFlags {
   const infrastructureRoot = posix.dirname(databaseDirectory);
   return {
@@ -52,7 +53,7 @@ export function buildSqliteFileFlags(
     isDaoFile: daoFilePattern.test(relativePath),
     isMigrationRunner: relativePath === `${databaseDirectory}/migrate.ts`,
     isSystemFile: infrastructureRoot !== '.' && relativePath.startsWith(`${infrastructureRoot}/`),
-    isTestDatabaseSetup: relativePath === 'tests/setup/testDatabase.ts',
+    isTestDatabaseSetup: relativePath === testDatabasePath,
   };
 }
 
@@ -61,8 +62,9 @@ export function reportSqliteDdl(
   node: ESTree.Node,
   flags: SqliteFileFlags,
   isDdlLiteral: (node: ESTree.Node) => boolean,
+  data: { migrationPath: string; testDatabasePath: string },
 ): void {
   if (!flags.isMigrationRunner && !flags.isTestDatabaseSetup && isDdlLiteral(node)) {
-    context.report({ node, messageId: 'ddl' });
+    context.report({ node, messageId: 'ddl', data });
   }
 }

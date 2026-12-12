@@ -212,10 +212,7 @@ export async function presentStructuredDiagnostics(
   }
 
   // Nothing fits under budget with the spill link: move the whole payload to spill.
-  const spillPayload = [opaque || undefined, fullBody]
-    .filter((part): part is string => part !== undefined && part.length > 0)
-    .join('\n');
-  await writeSpill(projectRoot, spillPayload);
+  await writeSpill(projectRoot, full);
   return {
     text: spillMarkerLine(),
     full,

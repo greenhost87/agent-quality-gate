@@ -2,7 +2,6 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { createReadStream, createWriteStream } from 'node:fs';
 
 function selectionFromChoice(choice: HarnessChoice): HarnessSelection {
   if (choice === 'pi') {
@@ -123,12 +122,10 @@ export function parseHarnessChoice(raw: string): HarnessChoice | undefined {
 }
 
 export async function promptHarnessChoice(): Promise<HarnessChoice> {
-  const input = createReadStream('/dev/tty');
-  const output = createWriteStream('/dev/tty');
-  const rl = createInterface({ input, output, terminal: true });
+  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
   try {
     for (;;) {
-      output.write(`Install harness integrations:
+      process.stdout.write(`Install harness integrations:
   1) All (Pi, Cursor, Claude Code, and Codex) (default)
   2) Pi only
   3) Cursor only
@@ -140,11 +137,10 @@ Enter choice [1]: `);
       if (choice !== undefined) {
         return choice;
       }
-      output.write('Please enter 1, 2, 3, 4, or 5.\n');
+      process.stdout.write('Please enter 1, 2, 3, 4, or 5.\n');
     }
   } finally {
     rl.close();
-    input.destroy();
-    output.end();
+    process.stdin.pause();
   }
 }

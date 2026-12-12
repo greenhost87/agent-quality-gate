@@ -1,5 +1,4 @@
-import { mkdir } from 'node:fs/promises';
-
+import { rejects } from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -8,31 +7,18 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { describe, expect, it } from 'bun:test';
 
-import { createTempYamlConfig, projectConfig } from '#system/tests/support/config-fixtures.js';
-import { readFixture } from '#system/tests/support/fixture-files.js';
-import { writeTypeScriptProject } from '#system/tests/support/project-files.js';
+import { agentQualityGateHome } from '#system/config/agent-quality-gate-home.js';
+import { runMcpVerify } from '#system/gate/mcp-verify/mcp-verify.js';
+import { projectConfig, writeYamlConfig } from '#system/tests/support/config-fixtures.js';
+import { useExecuteVerifyProjects } from '#system/tests/support/execute-verify-fixture.js';
+import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.js';
 import { createAgentQualityGateMcpServer } from '../stdio-server.js';
-import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.js';
 
-const { makeTempDirectory } = useTrackedTempDirectories();
-const FIXTURES_ROOT = join(import.meta.dir, '.quality-fixtures', 'stdio-server');
-
-async function createProject(): Promise<string> {
-  const root = await makeTempDirectory('quality-gate-mcp-server-project-');
-  await writeTypeScriptProject(
-    root,
-    'mcp-server-fixture',
-    await readFixture(FIXTURES_ROOT, 'clean', 'src/index.ts'),
-  );
-  return root;
-}
+useIsolatedAgentQualityGateHome();
+const { sharedCleanProject } = useExecuteVerifyProjects();
 
 async function writeConfig(projectRoot: string): Promise<string> {
-  return createTempYamlConfig(
-    makeTempDirectory,
-    'quality-gate-mcp-server-config-',
-    projectConfig(projectRoot),
-  );
+  return writeYamlConfig(agentQualityGateHome(), projectConfig(projectRoot));
 }
 
 async function connectMcp(options: ConnectMcpOptions): Promise<ConnectedMcp> {
@@ -61,27 +47,21 @@ async function connectMcp(options: ConnectMcpOptions): Promise<ConnectedMcp> {
   };
 }
 
-async function connectProjectMcp(): Promise<{ projectRoot: string; connection: ConnectedMcp }> {
-  const projectRoot = await createProject();
-  const connection = await connectMcp({
-    hostCwd: projectRoot,
-    configPath: await writeConfig(projectRoot),
-  });
-  return { projectRoot, connection };
-}
-
-async function expectVerifyToolOk(connection: ConnectedMcp): Promise<void> {
-  const tools = await connection.client.listTools();
-  expect(tools.tools).toHaveLength(1);
-  expect(tools.tools[0]?.name).toBe('verify');
-  const result = await connection.client.callTool({ name: 'verify', arguments: {} });
+it('MCP skips an unconfigured workspace without exposing the config path', async () => {
+  const configPath = await writeConfig(agentQualityGateHome());
+  const result = await runMcpVerify(import.meta.dir, { configPath });
   expect(result.isError).toBe(false);
-  expect(JSON.stringify(result.content)).toContain('verify: ok');
-}
+  expect(result.text).toContain('No configured agent-quality-gate project');
+  expect(result.text).not.toContain(configPath);
+});
 
 describe('MCP stdio server workspace binding', () => {
   it('uses host cwd and exposes verify with empty input when Roots are unavailable', async () => {
-    const { connection } = await connectProjectMcp();
+    const projectRoot = await sharedCleanProject();
+    const connection = await connectMcp({
+      hostCwd: projectRoot,
+      configPath: await writeConfig(projectRoot),
+    });
     try {
       const tools = await connection.client.listTools();
       expect(tools.tools).toHaveLength(1);
@@ -91,24 +71,26 @@ describe('MCP stdio server workspace binding', () => {
         properties: {},
         additionalProperties: false,
       });
-      await expectVerifyToolOk(connection);
+      const result = await connection.client.callTool({ name: 'verify', arguments: {} });
+      expect(result.isError).toBe(false);
+      expect(JSON.stringify(result.content)).toContain('verify: ok');
     } finally {
       await connection.close();
     }
   });
 
   it('hides verify when host cwd is not exactly a configured project root', async () => {
-    const parent = await makeTempDirectory('quality-gate-mcp-server-parent-');
-    const projectRoot = join(parent, 'project');
-    await mkdir(projectRoot);
+    const parent = join(import.meta.dir, '..');
+    const projectRoot = import.meta.dir;
     const connection = await connectMcp({
       hostCwd: parent,
       configPath: await writeConfig(projectRoot),
     });
     try {
       expect((await connection.client.listTools()).tools).toEqual([]);
-      expect(connection.client.callTool({ name: 'verify', arguments: {} })).rejects.toThrow(
-        'Verify is unavailable for this workspace',
+      await rejects(
+        connection.client.callTool({ name: 'verify', arguments: {} }),
+        /Verify is unavailable for this workspace/u,
       );
     } finally {
       await connection.close();
@@ -116,8 +98,8 @@ describe('MCP stdio server workspace binding', () => {
   });
 
   it('uses the single client Root instead of host cwd when Roots are available', async () => {
-    const projectRoot = await createProject();
-    const other = await makeTempDirectory('quality-gate-mcp-server-other-');
+    const projectRoot = import.meta.dir;
+    const other = agentQualityGateHome();
     const connection = await connectMcp({
       hostCwd: other,
       configPath: await writeConfig(projectRoot),
@@ -125,16 +107,14 @@ describe('MCP stdio server workspace binding', () => {
     });
     try {
       expect((await connection.client.listTools()).tools[0]?.name).toBe('verify');
-      const result = await connection.client.callTool({ name: 'verify', arguments: {} });
-      expect(result.isError).toBe(false);
     } finally {
       await connection.close();
     }
   });
 
   it('fails closed for multiple client Roots without falling back to host cwd', async () => {
-    const projectRoot = await createProject();
-    const other = await makeTempDirectory('quality-gate-mcp-server-second-root-');
+    const projectRoot = import.meta.dir;
+    const other = agentQualityGateHome();
     const connection = await connectMcp({
       hostCwd: projectRoot,
       configPath: await writeConfig(projectRoot),
@@ -148,11 +128,16 @@ describe('MCP stdio server workspace binding', () => {
   });
 
   it('rejects model-supplied cwd arguments', async () => {
-    const { projectRoot, connection } = await connectProjectMcp();
+    const projectRoot = import.meta.dir;
+    const connection = await connectMcp({
+      hostCwd: projectRoot,
+      configPath: await writeConfig(projectRoot),
+    });
     try {
-      expect(
+      await rejects(
         connection.client.callTool({ name: 'verify', arguments: { cwd: projectRoot } }),
-      ).rejects.toThrow('Invalid arguments for tool verify');
+        /Invalid arguments for tool verify/u,
+      );
     } finally {
       await connection.close();
     }

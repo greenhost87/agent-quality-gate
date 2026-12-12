@@ -1,7 +1,7 @@
 import { runCapturedProcessSync } from '#system/process/run-command/run-command.js';
 import type { StreamResult } from '#system/gate/public-verify/verify-streams.js';
 
-export const CONTAINER_RUNTIME_UNAVAILABLE_MESSAGE =
+const CONTAINER_RUNTIME_UNAVAILABLE_MESSAGE =
   'pack integration requires a running container runtime: start Docker Desktop or Colima, confirm with `docker ps`, then rerun';
 
 /** True when a Docker-compatible daemon responds (database pack integration needs this). */

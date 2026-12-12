@@ -37,8 +37,6 @@ export async function runToolChecks(
             config: JSON.parse(await readFile(context.fallowConfigPath, 'utf8')),
             managedFilePaths: [...context.managedFilePaths],
             hasFallowCheckSection: context.fallowCheckSection !== undefined,
-            hasFallowUiCoverage: context.fallowUiCoverage !== undefined,
-            hasFallowUiAudit: context.fallowUiAudit !== undefined,
           }),
         },
       ],

@@ -1,5 +1,7 @@
 import { resolve } from 'node:path';
 
+import type { ProjectPolicy } from '#system/config/project-policy/project-policy.js';
+
 import { runNodeProcess } from '#system/process/run-node-tool/run-node-tool.js';
 import { joinStreams } from '#system/process/run-command/stream-utils.js';
 import {
@@ -43,6 +45,8 @@ export async function executeVerify(
       t: Math.floor(Date.now() / 1000),
       r: outcome.result.exitCode === 0 ? 0 : 1,
       ms: durationMs,
+      session: request.sessionHash,
+      rules: outcome.result.diagnostics.map((item) => item.ruleId ?? item.source),
       path: projectRoot,
       ...optionalWorkspaceRootSourceField(request.workspaceRootSource),
       ...(outcome.timings === undefined ? {} : timingFieldsFromPhases(outcome.timings)),
@@ -99,7 +103,9 @@ export type NodeProcessToFileOptions = {
 
 export type ToolRunner = (options: NodeProcessRunOptions) => Promise<ToolRunResult>;
 
-export type VerifyRequest = {
+export interface VerifyRequest extends ProjectPolicy {
+  collectAll?: boolean;
+  sessionHash?: string;
   projectRoot: string;
   entries: readonly string[];
   presets?: readonly string[];
@@ -107,10 +113,8 @@ export type VerifyRequest = {
   /** Opt-in source edits during verify; each tool is independently disabled by default. */
   autoFix?: { oxlint?: boolean; fallow?: boolean };
   fallowIgnoreDependencies?: readonly string[];
-  intrinsicInteractions?: readonly Readonly<Record<string, unknown>>[];
-  lifecycleCallbacks?: readonly string[];
-  actionCompatibility?: Readonly<Record<string, readonly string[]>>;
-  /** Raw per-preset sections from config.yaml `presetConfig.<presetName>`. */
+  fallowDuplicateIgnores?: readonly string[];
+  /** Raw per-preset sections from config.yaml `presets.<presetName>`. */
   presetConfig?: Readonly<Record<string, object>>;
   /** Skip dependency, managed-file, and preset check-module work; only merge oxlint policy and run tools. */
   skipPresetProjectChecks?: boolean;
@@ -123,7 +127,7 @@ export type VerifyRequest = {
   /** Label after `verify: ok` on success (duration is appended by executeVerify). */
   okLabel?: string;
   workspaceRootSource?: WorkspaceRootSource;
-};
+}
 
 /** Aggregated verify outcome: structured diagnostics until the presentation boundary. */
 export type VerifyResult = {
@@ -132,6 +136,7 @@ export type VerifyResult = {
   hints?: readonly CheckHint[];
   failures?: readonly ExecutionFailure[];
   opaqueText?: string;
+  preflightFailed?: boolean;
   deferredCount?: number;
   selectedGroupId?: string;
   /** Non-diagnostic CLI/status text (ok line, project warnings). */

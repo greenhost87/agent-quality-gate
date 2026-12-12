@@ -1,6 +1,6 @@
 import { defineRule, type Context, type ESTree } from '@oxlint/plugins';
 
-import { calleeExportName, collectValibotBindings } from './valibot-bindings.ts';
+import { calleeExportName, createValibotScan } from './valibot-bindings.ts';
 import type { ValibotBindings } from './valibot-bindings.ts';
 
 const TRIVIAL_LEAVES = new Set(['string', 'number', 'boolean', 'null', 'undefined']);
@@ -63,15 +63,12 @@ export const noTrivialValibotSchemaAlias = defineRule({
     },
   },
   createOnce(context) {
-    let bindings: ValibotBindings = { namespaces: new Set(), named: new Map() };
+    const scan = createValibotScan(context, 'export');
     return {
-      before() {
-        bindings = collectValibotBindings(context.sourceCode.ast);
-        return undefined;
-      },
+      before: scan.before,
       ExportNamedDeclaration(node) {
         for (const declarator of exportedConstDeclarators(node)) {
-          reportTrivialAlias(context, declarator, bindings);
+          reportTrivialAlias(context, declarator, scan.bindings);
         }
       },
     };

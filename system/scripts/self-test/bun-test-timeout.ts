@@ -4,7 +4,7 @@ import {
 } from '#system/config/tuning/tuning.js';
 import { getOptionalEnv } from '#system/gate/read-env/read-env.js';
 
-export function isSlowCiRunner(): boolean {
+function isSlowCiRunner(): boolean {
   return getOptionalEnv('CI') === 'true' && getOptionalEnv('RUNNER_OS') === 'macOS';
 }
 

@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { standalonePackageRoot } from '#system/distribution/standalone-runtime.js';
 
 import {
   FALLOW_CONFIG_NAME,
@@ -26,6 +27,10 @@ export function resolvePackagedAssetsDirectory(fromDirectory: string): string {
 }
 
 export function packagedAssetsDirectory(): string {
+  const standaloneRoot = standalonePackageRoot();
+  if (standaloneRoot !== undefined) {
+    return resolvePackagedAssetsDirectory(join(standaloneRoot, 'dist'));
+  }
   const moduleDirectory = realpathSync(dirname(fileURLToPath(import.meta.url)));
   const adjacentConfigs = join(moduleDirectory, 'configs');
   if (isPackagedAssetsDirectory(adjacentConfigs)) {

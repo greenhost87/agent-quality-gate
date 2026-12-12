@@ -1,13 +1,9 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import * as v from 'valibot';
+import { presetModuleLoader } from './modules/load-preset-module.js';
 
 import { opaqueCheckResult, type CheckResult } from '../gate/run/check-result.js';
 import { attachHintOwners } from '../gate/run/check-hints.js';
 import type { ActivatedPreset } from './preset-contract.types.js';
 import type { PresetCheckModule, PresetVerifyContext } from './preset-contract.types.js';
-import { PRESET_CHECK_MODULE_BASENAMES } from './preset-contract.types.js';
 import { loadPresetGateConfigModule, toPresetConfigBag } from './load-preset-gate-config.js';
 
 function withAttachedHintOwners(result: CheckResult, owner: string): CheckResult {
@@ -22,22 +18,7 @@ function withAttachedHintOwners(result: CheckResult, owner: string): CheckResult
   return { ...result, hints };
 }
 
-function checkModulePath(presetRoot: string): string | undefined {
-  for (const basename of PRESET_CHECK_MODULE_BASENAMES) {
-    const candidate = join(presetRoot, basename);
-    if (existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return undefined;
-}
-
-function isPresetCheckModule(value: unknown): value is PresetCheckModule {
-  const moduleResult = v.safeParse(v.looseObject({}), value);
-  if (!moduleResult.success) {
-    return false;
-  }
-  const loaded = moduleResult.output;
+function isPresetCheckModule(loaded: object): loaded is PresetCheckModule {
   if (!('preflight' in loaded) && !('runToolChecks' in loaded)) {
     return false;
   }
@@ -51,27 +32,15 @@ function isPresetCheckModule(value: unknown): value is PresetCheckModule {
   return preflight !== undefined || runToolChecks !== undefined;
 }
 
-async function importPresetCheckModule(modulePath: string): Promise<PresetCheckModule> {
-  const loaded: unknown = await import(pathToFileURL(modulePath).href);
-  if (!isPresetCheckModule(loaded)) {
-    throw new Error(`preset check module ${modulePath} must export preflight and/or runToolChecks`);
-  }
-  return loaded;
-}
+const loadPresetCheckModule = presetModuleLoader(
+  'check',
+  isPresetCheckModule,
+  'preflight and/or runToolChecks',
+);
 
 function failedCheckModuleResult(error: Error | string): CheckResult {
   const message = error instanceof Error ? error.message : error;
   return opaqueCheckResult(1, `${message}\n`);
-}
-
-async function loadPresetCheckModule(
-  preset: ActivatedPreset,
-): Promise<PresetCheckModule | undefined> {
-  const modulePath = checkModulePath(preset.root);
-  if (modulePath === undefined) {
-    return undefined;
-  }
-  return importPresetCheckModule(modulePath);
 }
 
 async function loadModuleOrFail<T>(

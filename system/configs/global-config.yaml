@@ -1,16 +1,26 @@
 # Add projects here to enable automatic checks.
 #
-# AQG verifies TypeScript projects with its built-in Oxlint and Fallow checks.
+# AQG verifies JavaScript and TypeScript projects with Oxlint and Fallow.
+# baselinePreset defaults to baseline; set false to omit it or provide a
+# shipped/home-installed replacement name. Packaged checks still run.
+# scope selects a package directory within root, including linked worktrees.
+# testRunner accepts bun (default), jest or vitest. testDirectories adds
+# test helpers such as [testkit]. See docs/configuration.md for fallow,
+# boundaryFiles and baseline options allowedAbsence and unknownParameters.
+# includePaths lists existing project-relative files/directories. Oxlint
+# checks just those targets; Fallow retains the graph but scopes source findings.
+# lintOverrides appends ordered { files: [globs], rules: { id: severity } }
+# entries to the packaged/preset Oxlint policy.
 # Optional per-project autoFix: { oxlint: true, fallow: true } enables edits
 # during verification. Both tools default to report-only; Fallow fix may remove
-# unused code/dependencies. Each option can also be set in projectDefaults.
-# intrinsicInteractions, lifecycleCallbacks, and actionCompatibility configure
-# Fallow's UI interaction vocabulary.
+# unused code/dependencies. autoFix.fallow is incompatible with includePaths.
+# Each option can also be set in projectDefaults.
 #
 # presets: shipped names from presets/*/manifest.json
-#   (baseline always on; optional: bun-parse, config, database, database-sqlite, playwright, layout, n8n-lints)
+#   (baseline is the default; optional: bun-parse, config, database, database-sqlite, jest, nextjs, playwright, playwright-scenarios, layout, n8n-lints)
 # and home-installed names from $AGENT_QUALITY_GATE_HOME/presets/<name>/.
 #
+# Set presets.playwright-scenarios.enabled to false to disable inherited scenario checks.
 # Install optional presets (for example from aqg-presets) with:
 #   bun ./system/install/cli.ts preset /absolute/path/to/preset-root
 # or from aqg-presets: bun run install
@@ -20,7 +30,7 @@
 #
 # Unknown keys are ignored. Invalid project option shapes skip that project;
 # preset-specific invalid options are handled by the owning preset parser.
-# Invalid YAML yields an empty project allowlist rather than failing the whole gate.
+# Automatic integrations skip invalid YAML. Explicit CLI checks report it.
 #
 # `projectDefaults` optionally defines fields shared by every project. Nested
 # objects are merged recursively; project-level scalars and lists replace defaults.
@@ -34,8 +44,8 @@
 #
 # `presets` is a map that activates each named preset and stores its options.
 # Use `{}` for a preset without options. Each preset owns its check schema; TS
-# presets may also map options to oxlint rules in gate-config.ts. Preset
-# name arrays plus a separate `presetConfig` bag remain supported.
+# presets may also map options to oxlint rules in gate-config.ts.
+# Put options under presets.<name>. Use a list only for names without options.
 #
 # verify: gate-wide verify tuning shared by every configured project.
 #   lintGroups orders the oxlint output groups inside the verify pipeline; the first

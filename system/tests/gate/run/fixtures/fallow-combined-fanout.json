@@ -35,31 +35,5 @@
       { "cognitive": 30, "cyclomatic": 42, "line": 5, "name": "tooComplex", "path": "src/big.ts" }
     ]
   },
-  "kind": "combined",
-  "ui": {
-    "completeness": { "routes_complete": true },
-    "coverage": [
-      {
-        "obligation": {
-          "id": "Button.onClick@app.save",
-          "kind": "click",
-          "trigger": { "line": 7, "path": "app/view.tsx" }
-        },
-        "scenarios": [],
-        "status": "uncovered"
-      }
-    ],
-    "diagnostics": [
-      {
-        "code": "uncovered-obligation",
-        "location": { "line": 7, "path": "app/view.tsx" },
-        "message": "obligation Button.onClick@app.save is not covered"
-      }
-    ],
-    "scenarios": [],
-    "schema_version": 1,
-    "summary": { "covered": 0, "obligations": 1, "scenarios": 0, "uncovered": 1 },
-    "unresolved_interactions": [],
-    "warnings": []
-  }
+  "kind": "combined"
 }

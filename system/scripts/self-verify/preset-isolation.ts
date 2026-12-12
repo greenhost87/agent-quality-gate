@@ -13,6 +13,7 @@ import {
 
 const PRESETS_DIRECTORY = 'presets';
 const ALLOWED_AQG_IMPORTS = new Set([
+  'agent-quality-gate/shared/preset',
   'agent-quality-gate/shared/verify',
   'agent-quality-gate/shared/oxlint',
   'agent-quality-gate/testing/oxlint',

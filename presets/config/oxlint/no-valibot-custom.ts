@@ -1,10 +1,6 @@
 import { defineRule, type Context, type ESTree } from '@oxlint/plugins';
 
-import {
-  calleeExportName,
-  collectValibotBindings,
-  isValibotCustomImport,
-} from './valibot-bindings.ts';
+import { calleeExportName, createValibotScan, isValibotCustomImport } from './valibot-bindings.ts';
 import type { ValibotBindings } from './valibot-bindings.ts';
 
 function reportCustomCall(
@@ -43,14 +39,11 @@ export const noValibotCustom = defineRule({
     },
   },
   createOnce(context) {
-    let bindings: ValibotBindings = { namespaces: new Set(), named: new Map() };
+    const scan = createValibotScan(context, 'custom');
     return {
-      before() {
-        bindings = collectValibotBindings(context.sourceCode.ast);
-        return undefined;
-      },
+      before: scan.before,
       CallExpression(node) {
-        reportCustomCall(context, node, bindings);
+        reportCustomCall(context, node, scan.bindings);
       },
       ImportDeclaration(node) {
         reportCustomImport(context, node);

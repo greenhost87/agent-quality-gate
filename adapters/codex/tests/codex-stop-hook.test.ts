@@ -1,68 +1,40 @@
-import { join } from 'node:path';
-
-import { afterEach, describe, expect, it } from 'bun:test';
+import { expect, it } from 'bun:test';
 import { handleCodexStop } from '#adapters/hooks/session-stop-hook.js';
-import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.js';
+import { QUALITY_GATE_FOLLOW_UP_BUDGET } from '#system/config/tuning/tuning.js';
 import { requiredOutputText } from '#system/tests/support/stop-hook-assertions.js';
 import { describeQuestionToolStopScenarios } from '#system/tests/support/stop-hook-question-scenarios.js';
-import { createStopHookTestFixtures } from '#system/tests/support/stop-hook-test-fixtures.js';
+import {
+  failedGate,
+  stopInput,
+  transcriptPath,
+  useConfiguredWorkspace,
+} from '#system/tests/support/stop-hook-test-fixtures.js';
 
-useIsolatedAgentQualityGateHome();
-
-const FIXTURES_ROOT = join(import.meta.dir, '.quality-fixtures', 'stop-hook');
-const fixtures = createStopHookTestFixtures('codex', FIXTURES_ROOT);
-const { stopInput, setupConfiguredProject, writeTranscriptLines, makeTranscriptPath } = fixtures;
-
-function continuationReason(output: Awaited<ReturnType<typeof handleCodexStop>>): string {
-  return requiredOutputText(output.reason, 'expected Stop continuation reason');
-}
-
-afterEach(fixtures.cleanup);
+useConfiguredWorkspace();
 
 describeQuestionToolStopScenarios({
   label: 'codex stop hook',
-  fixtures,
-  prefix: 'quality-gate-codex',
-  sessionPrefix: 'codex-stop',
   questionToolName: 'ask_user_question',
   handleStop: handleCodexStop,
-  expectSkipped: (output) => {
-    expect(output).toEqual({});
-  },
   expectFollowUp: (output) => {
     expect(output.decision).toBe('block');
-    expect(continuationReason(output)).toContain('no-debugger');
+    expect(requiredOutputText(output.reason, 'expected Stop continuation reason')).toContain(
+      'no-debugger',
+    );
   },
 });
 
-describe('codex stop hook', () => {
-  it('skips follow-up when the last assistant transcript turn used request_user_input', async () => {
-    const { cwd, configPath } = await setupConfiguredProject(
-      'debugger-with-export',
-      'quality-gate-codex-request-input-',
-    );
-    const transcriptPath = await makeTranscriptPath('quality-gate-codex-request-input-transcript-');
-    await writeTranscriptLines(transcriptPath, [
-      {
-        type: 'assistant',
-        message: {
-          role: 'assistant',
-          content: [
-            {
-              type: 'tool_use',
-              name: 'request_user_input',
-              input: { prompt: 'Continue?' },
-            },
-          ],
-        },
-      },
-    ]);
+it('skips follow-up when the last assistant transcript turn used request_user_input', async () => {
+  const input = stopInput('request-input', transcriptPath('request_user_input'));
+  expect(await handleCodexStop(input, { runGate: failedGate })).toEqual({});
+});
 
-    expect(
-      await handleCodexStop(
-        { ...stopInput(cwd, 'codex-stop-request-input'), transcript_path: transcriptPath },
-        { configPath },
-      ),
-    ).toEqual({});
-  });
+it('keeps the subagent retry budget separate from its parent', async () => {
+  const parent = stopInput('parent');
+  const child = { ...parent, hook_event_name: 'SubagentStop', agent_id: 'child' };
+  const options = { runGate: failedGate };
+  for (let i = 0; i < QUALITY_GATE_FOLLOW_UP_BUDGET; i++)
+    expect((await handleCodexStop(child, options)).decision).toBe('block');
+  expect(await handleCodexStop(child, options)).toEqual({});
+  expect((await handleCodexStop(parent, options)).decision).toBe('block');
 });

@@ -2,7 +2,7 @@
 
 `aqg/no-production-test-substitution` forbids Bun module replacements of project modules, spies on imported project implementations, and direct mutation of imported implementation surfaces in tests and test helpers. Import aliases and local aliases are resolved through lexical bindings. Builtins and resolved external packages remain valid boundaries; unresolved module replacement targets are rejected. Handwritten ports are not a substitute for exercising the production implementation under test.
 
-Always-on AQG house style. Verify always activates this preset; it cannot be disabled. Optional presets in project config are additive on top of baseline.
+AQG's default house style. To omit it, set `baselinePreset: false` in global project config. To replace it, set `baselinePreset` to a shipped or home-installed preset name. The packaged Oxlint and Fallow checks still run.
 
 The Oxlint plugin id stays `aqg` (rule names `aqg/…`) so diagnostics stay stable. The preset name is `baseline`.
 
@@ -30,7 +30,7 @@ presets:
 
 Omitting `presets` or using `presets: []` still runs baseline.
 
-`aqg/no-dynamic-import` forbids `import()` by default. Configure exact project-relative runtime-boundary files through `presetConfig.baseline.literalDynamicImportFiles`; those files may use relative string-literal imports such as `import('./node-runtime')`. Computed and package-specifier imports remain forbidden.
+`aqg/no-dynamic-import` forbids `import()` by default. Configure exact project-relative runtime-boundary files through `presets.baseline.literalDynamicImportFiles`; those files may use relative string-literal imports such as `import('./node-runtime')`. Computed and package-specifier imports remain forbidden.
 
 ## Hints on verify failure
 

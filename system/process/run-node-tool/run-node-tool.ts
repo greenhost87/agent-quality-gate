@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { file, spawn } from 'bun';
+import { bunToolEnvironment } from '#system/distribution/standalone-runtime.js';
 
 import type {
   NodeProcessRunOptions,
@@ -16,7 +17,8 @@ export async function runNodeProcess(options: NodeProcessRunOptions): Promise<To
     command: options.runtime === 'native' ? (options.args[0] ?? '') : process.execPath,
     args: options.runtime === 'native' ? options.args.slice(1) : options.args,
     cwd: options.cwd,
-    environment: options.environment,
+    environment:
+      options.runtime === 'native' ? options.environment : bunToolEnvironment(options.environment),
     timeoutMs: options.timeoutMs,
     timeoutMessage: options.timeoutMessage,
   });
@@ -38,7 +40,7 @@ export async function runNodeProcessToFile(
     const child = spawn({
       cmd: [process.execPath, ...options.args],
       cwd: options.cwd,
-      env: createEnv(options.environment),
+      env: createEnv(bunToolEnvironment(options.environment)),
       stdin: 'ignore',
       stdout: file(options.outputPath),
       stderr: 'pipe',

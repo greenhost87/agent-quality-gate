@@ -2,8 +2,7 @@ import { isAbsolute } from 'node:path';
 
 import * as v from 'valibot';
 
-import { applyConfiguredRule } from 'agent-quality-gate/shared/oxlint';
-import type { OxlintRuleSetting } from 'agent-quality-gate/shared/oxlint';
+import { applyConfiguredRule, type OxlintRuleSetting } from 'agent-quality-gate/shared/preset';
 
 export const DEFAULT_ENVIRONMENT_PATH = 'system/config/environment.ts';
 

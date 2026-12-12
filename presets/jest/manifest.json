@@ -1,0 +1,25 @@
+{
+  "name": "jest",
+  "requires": [],
+  "files": [],
+  "dependencies": [],
+  "oxlint": {
+    "plugins": [
+      {
+        "name": "aqg-jest",
+        "specifier": "oxlint/index.ts"
+      }
+    ],
+    "rules": {},
+    "overrides": [
+      {
+        "files": [
+          "**/*.{test,spec}.{js,jsx,ts,tsx,cjs,mjs,cts,mts}",
+          "**/__tests__/**/*.{js,jsx,ts,tsx,cjs,mjs,cts,mts}"
+        ],
+        "env": { "jest": true },
+        "rules": { "aqg-jest/no-production-test-substitution": "error" }
+      }
+    ]
+  }
+}

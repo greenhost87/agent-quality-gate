@@ -9,12 +9,36 @@
 [![License](https://img.shields.io/github/license/greenhost87/agent-quality-gate)](LICENSE)
 ![CodeRabbit Pull Request Reviews](https://img.shields.io/coderabbit/prs/github/greenhost87/agent-quality-gate?utm_source=oss&utm_medium=github&utm_campaign=greenhost87%2Fagent-quality-gate&labelColor=171717&color=FF570A&link=https%3A%2F%2Fcoderabbit.ai&label=CodeRabbit+Reviews)
 
-`agent quality gate` is a tamper-resistant quality-gate harness for AI-assisted work. It provides an opinionated Oxlint and Fallow policy for Bun + TypeScript projects. The checked project does not install this package.
+**Catch mistakes before your coding agent finishes.**
+
+AQG checks JavaScript and TypeScript projects. It can detect when an agent replaces production code in a test or copies the implementation into an assertion. The Stop hook sends violations back to the agent for correction.
+
+[Watch the 21-second Codex demo](docs/media/aqg-demo.mp4) · [Run the test substitution demo](docs/cli.md#test-integrity-demo) · [Install AQG](docs/installation.md)
+
+### First check
+
+AQG 3 requires a clean installation when switching from AQG 2. See [Installing AQG 3](docs/installation.md#installing-aqg-3) before you run the installer.
+
+After installation, run these commands from your project root.
+
+```bash
+aqg="$HOME/.agent-quality-gate/install/aqg"
+"$aqg" init
+"$aqg" doctor
+"$aqg" report --last 7d
+```
+
+The installer connects your agent. Review the project settings before you confirm registration. AQG stores the policy outside your project. Run your own test suite separately.
+
+[CLI guide](docs/cli.md) · [Adopt AQG in an existing project](docs/cli.md#existing-projects) · [GitHub Actions example](docs/aqg-check.yml)
+
+Run `aqg inventory /path/to/project` to list static JSX interactions. [Require Playwright tests](docs/cli.md#ui-inventory) for these interactions with the optional `uiInventory` project setting.
 
 ## Requirements
 
 - macOS or Linux on ARM64 or x64. Windows is not supported.
-- Bun 1.4.0 or newer (Bun is the only supported runtime).
+- The standalone executable includes Bun. The first `aqg install` downloads pinned versions of Fallow, Oxlint and tsrs from npm and [agent-ui-inventory](https://github.com/greenhost87/agent-ui-inventory) from GitHub Releases. AQG checks their digests and versions. Verification then works offline. Cursor, Claude Code and Codex require no separate Bun or Node installation.
+- AQG source development and the Pi host require Bun 1.4.0 or newer. The checked project can continue to use Node.js and its existing package manager and test command.
 
 ## Trust boundary
 
@@ -43,7 +67,7 @@ All harnesses share `~/.agent-quality-gate/config.yaml`.
 ## Get started
 
 1. Install the extension/package for your harness using the [installation guide](docs/installation.md).
-2. Create `~/.agent-quality-gate/config.yaml` from the template (`system/configs/global-config.yaml` in a source checkout, `dist/configs/global-config.yaml` in an extracted release) and add your project root, entries, and presets. Pi creates an empty config from that template on its first session.
+2. Run `aqg init` or add your project root, entries, and presets to `~/.agent-quality-gate/config.yaml`. The installer and Pi's first session create this file from the shipped template when it is missing.
 3. See the [configuration reference](docs/configuration.md) for supported fields and shipped presets.
 
 For details on gate behavior and verification results, see the [verification guide](docs/verification.md).
@@ -56,6 +80,8 @@ bun run fmt
 bun run verify
 bun run verify:cwd -- /absolute/path/to/configured/project
 bun run test
+bun run test:quality  # inspect tests and measure direct operations by package
+bun run test:release  # builds and installs the archive in a temporary project
 bun run test -- --integration  # requires a container runtime
 bun self-aqg
 ```
@@ -63,7 +89,7 @@ bun self-aqg
 Install a specific release from a source checkout:
 
 ```bash
-bun ./system/install/cli.ts --version 2.0.0
+bun ./system/install/cli.ts --version 3.0.0
 ```
 
 Optional preset repositories can use the [shared verification API](docs/verification.md#optional-preset-repositories).

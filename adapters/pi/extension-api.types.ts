@@ -33,7 +33,7 @@ export type SessionStartEvent = {
 };
 
 export type QualityGateToolComponent = {
-  render(width: number): string[];
+  render(width: number): readonly string[];
   invalidate(): void;
 };
 

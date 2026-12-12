@@ -3,6 +3,7 @@
 import { createCli, reportCommandError, runCli } from '#system/process/command/command.js';
 import { executeVerify } from '#system/gate/run/execute-verify.js';
 import { formatVerifyOk } from '#system/gate/run/verify-ok-message.js';
+import { verifyTestQuality } from './test-quality.js';
 import { localVerifyRequest } from './cli.js';
 import { verifyLocalPresetPackages } from './preset-baseline-verify.js';
 import { rejectCrossPresetImports } from './preset-isolation.js';
@@ -35,16 +36,18 @@ try {
       }
       writeVerifyStreams(timedOk('preset isolation', isolationStartedAt));
 
-      const [repositoryVerify, packages, packs] = await Promise.all([
+      const [repositoryVerify, packages, packs, tests] = await Promise.all([
         executeVerify(localVerifyRequest()),
         verifyLocalPresetPackages(process.cwd()),
         verifyLocalPresetPacks(process.cwd()),
+        verifyTestQuality(),
       ]);
       const repository = streamResultFromVerifyResult(repositoryVerify);
       writeVerifyStreams(repository);
       writeVerifyStreams(packages);
       writeVerifyStreams(packs);
-      process.exitCode = firstNonZeroResult(repository, packages, packs)?.exitCode ?? 0;
+      writeVerifyStreams(tests);
+      process.exitCode = firstNonZeroResult(repository, packages, packs, tests)?.exitCode ?? 0;
     });
   });
 } catch (error) {

@@ -3,25 +3,21 @@ import { type Context, type ESTree } from '@oxlint/plugins';
 import type { DaoScanFlags } from './dao-boundaries.ts';
 import { isDaoClassName } from './dao-boundaries-shared.ts';
 
-export function reportDaoProgramFlags(
-  context: Context,
-  node: ESTree.Program,
-  flags: DaoScanFlags,
-): void {
+export function reportDaoProgramFlags(context: Context, flags: DaoScanFlags): void {
   if (flags.isDatabaseResultHelper) {
-    context.report({ node, messageId: 'daoResultHelper' });
+    context.report({ node: context.sourceCode.ast, messageId: 'daoResultHelper' });
   }
   if (flags.isManagedMigrateSatellite) {
-    context.report({ node, messageId: 'migrateSatellite' });
+    context.report({ node: context.sourceCode.ast, messageId: 'migrateSatellite' });
   }
   if (flags.isConnectionFile && !flags.isDatabaseFile) {
-    context.report({ node, messageId: 'connectionPlacement' });
+    context.report({ node: context.sourceCode.ast, messageId: 'connectionPlacement' });
   }
   if (flags.isDaoFile && (!flags.isDatabaseFile || !flags.hasValidDaoPlacement)) {
-    context.report({ node, messageId: 'placement' });
+    context.report({ node: context.sourceCode.ast, messageId: 'placement' });
   }
   if (flags.isTestDaoImplementation) {
-    context.report({ node, messageId: 'testDao' });
+    context.report({ node: context.sourceCode.ast, messageId: 'testDao' });
   }
 }
 
@@ -54,21 +50,10 @@ function isAllowedDaoExport(node: ESTree.ExportNamedDeclaration): boolean {
 export function sourceMayContainDaoViolation(source: string): boolean {
   return (
     /\b[A-Z][A-Za-z0-9]*Dao\b/u.test(source) ||
+    // Escape sequences can hide a keyword or the word boundary before it.
+    source.includes('\\') ||
     /\b(?:CREATE|ALTER|DROP)\b/iu.test(source) ||
     /\bunsafe\b/u.test(source)
-  );
-}
-
-export function requiresBroadDaoScan(
-  context: Context,
-  flags: DaoScanFlags,
-  inspectOperationUsage: boolean,
-): boolean {
-  return (
-    inspectOperationUsage ||
-    flags.isDatabaseFile ||
-    flags.isProductionDaoImplementation ||
-    sourceMayContainDaoViolation(context.sourceCode.text)
   );
 }
 

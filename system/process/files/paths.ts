@@ -22,7 +22,7 @@ export function canonicalizePath(path: string): string {
 
 export function pathIsInside(root: string, candidate: string): boolean {
   const relativePath = relative(root, candidate);
-  return !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath);
+  return relativePath !== '..' && !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath);
 }
 
 export function selectDeepestRoot<T extends { root: string }>(

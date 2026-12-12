@@ -3,8 +3,6 @@ projects:
     entries:
       - src/index.ts
     presets:
-      - layout
-    presetConfig:
       layout:
         placement:
           directories:

@@ -1,4 +1,4 @@
-import { checkResultFromDiagnostics, type CheckResult } from 'agent-quality-gate/shared/verify';
+import { checkResultFromDiagnostics, type CheckResult } from 'agent-quality-gate/shared/preset';
 import {
   formatDatabaseConcurrencyViolations,
   verifyDatabaseConcurrencyScripts,

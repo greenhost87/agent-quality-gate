@@ -1,9 +1,8 @@
 import { defineRule, type ESTree } from '@oxlint/plugins';
 
 import {
-  declarationNode,
+  forEachTopLevelFunction,
   directReturnExpression,
-  isFunctionLike,
 } from 'agent-quality-gate/internal/presets/baseline/oxlint/ast.ts';
 
 function unwrapExpression(node: ESTree.Expression): ESTree.Expression {
@@ -81,37 +80,11 @@ export default defineRule({
   createOnce(context) {
     return {
       Program(program) {
-        for (const statement of program.body) {
-          const declaration = declarationNode(statement);
-          if (
-            declaration?.type === 'FunctionDeclaration' &&
-            declaration.id &&
-            trivialConstWrapper(declaration)
-          ) {
-            context.report({
-              node: declaration.id,
-              messageId: 'trivialConstWrapper',
-              data: { name: declaration.id.name },
-            });
+        forEachTopLevelFunction(program, (id, value) => {
+          if (trivialConstWrapper(value)) {
+            context.report({ node: id, messageId: 'trivialConstWrapper', data: { name: id.name } });
           }
-          if (declaration?.type !== 'VariableDeclaration') {
-            continue;
-          }
-          for (const item of declaration.declarations) {
-            if (
-              item.id.type === 'Identifier' &&
-              item.init &&
-              isFunctionLike(item.init) &&
-              trivialConstWrapper(item.init)
-            ) {
-              context.report({
-                node: item.id,
-                messageId: 'trivialConstWrapper',
-                data: { name: item.id.name },
-              });
-            }
-          }
-        }
+        });
       },
       CallExpression(node) {
         if (castIncludesCall(node)) {

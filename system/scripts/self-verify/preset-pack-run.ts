@@ -20,7 +20,7 @@ import { SHIPPED_PRESET_NAMES } from '#system/presets/preset-catalog.js';
 import { listPresetPackageNames, resolveProjectRoot } from './repo-walk.js';
 
 const PRESETS_DIRECTORY = 'presets';
-export const LOCAL_REPOSITORY_PRESET_NAMES = new Set([...SHIPPED_PRESET_NAMES, 'nextjs']);
+export const LOCAL_REPOSITORY_PRESET_NAMES = new Set<string>(SHIPPED_PRESET_NAMES);
 
 const PackageObjectSchema = v.looseObject({});
 const ScriptsObjectSchema = v.looseObject({});
@@ -120,7 +120,10 @@ async function runLocalPresetPackScript(
         }
         const pack = await runCapturedProcess({
           command: 'bun',
-          args: ['run', options.scriptName],
+          args:
+            options.scriptName === 'verify'
+              ? ['run', '--bun', 'verify']
+              : ['run', options.scriptName],
           cwd: presetRoot,
           environment:
             presetRoot === sourceRoot ? {} : { AQG_LINKED_PRESET_SOURCE_ROOT: physicalSourceRoot },

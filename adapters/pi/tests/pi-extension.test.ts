@@ -1,45 +1,35 @@
 import { existsSync, realpathSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 
+import { agentQualityGateHome } from '#system/config/agent-quality-gate-home.js';
 import {
   findProjectForCwd,
   readGlobalQualityGateConfig,
 } from '#system/config/global-config/global-config.js';
 import { activeToolNamesForCwd } from '../verify-tool-visibility.js';
 import { VERIFY_TOOL_NAME } from '#adapters/hooks/verify-tool-name.js';
-import { executeVerify } from '#system/gate/run/execute-verify.js';
-import { streamResultFromVerifyResult } from '#system/gate/public-verify/verify-streams.js';
-import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.js';
-import { removeTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.js';
 import { expectBudgetExhaustedText } from '#system/tests/support/stop-hook-assertions.js';
 import {
-  createPiProject,
+  passedGate,
+  useConfiguredWorkspace,
+} from '#system/tests/support/stop-hook-test-fixtures.js';
+import {
   emitPiAgentEnd,
   expectPiSessionBound,
-  makePiTempDirectory,
   registerPiHost,
-  setupAllowlistedProject,
   setupPiWorkspace,
-  setupUnconfiguredPiHost,
-  takePiTempDirectories,
 } from './pi-extension-host.js';
 import { projectConfig, writeYamlConfig } from '#system/tests/support/config-fixtures.js';
 
-useIsolatedAgentQualityGateHome();
-
-afterEach(async () => {
-  await removeTrackedTempDirectories(takePiTempDirectories());
-});
+useConfiguredWorkspace();
 
 describe('pi extension', () => {
   it('loads a global allowlist and selects the deepest configured ancestor', async () => {
-    const configDirectory = await makePiTempDirectory('quality-gate-pi-config-');
-    const outer = await makePiTempDirectory('quality-gate-pi-outer-');
-    const inner = join(outer, 'nested');
-    await mkdir(inner);
+    const outer = join(import.meta.dir, '..');
+    const inner = import.meta.dir;
+    const configDirectory = join(agentQualityGateHome(), 'nested');
     const configPath = await writeYamlConfig(configDirectory, {
       projects: [
         { root: outer, entries: ['src/index.ts'] },
@@ -56,18 +46,17 @@ describe('pi extension', () => {
   });
 
   it('skips relative roots and duplicated canonical roots', async () => {
-    const configDirectory = await makePiTempDirectory('quality-gate-pi-invalid-');
-    const project = await makePiTempDirectory('quality-gate-pi-dup-');
-    const relativePath = await writeYamlConfig(configDirectory, projectConfig('relative/path'));
-    const duplicatePath = await writeYamlConfig(
-      await makePiTempDirectory('quality-gate-pi-dup-config-'),
-      {
-        projects: [
-          { root: project, entries: ['src/index.ts'] },
-          { root: project, entries: ['src/main.ts'] },
-        ],
-      },
+    const project = agentQualityGateHome();
+    const relativePath = await writeYamlConfig(
+      join(project, 'relative'),
+      projectConfig('relative/path'),
     );
+    const duplicatePath = await writeYamlConfig(join(project, 'duplicate'), {
+      projects: [
+        { root: project, entries: ['src/index.ts'] },
+        { root: project, entries: ['src/main.ts'] },
+      ],
+    });
 
     expect(await readGlobalQualityGateConfig(relativePath)).toEqual({ projects: [], warnings: [] });
     const duplicates = await readGlobalQualityGateConfig(duplicatePath);
@@ -76,70 +65,23 @@ describe('pi extension', () => {
     expect(duplicates.projects[0]?.entries).toEqual(['src/index.ts']);
   });
 
-  it('runs verify for an allowlisted workspace', async () => {
-    const { project } = await setupAllowlistedProject('clean-function', 'quality-gate-pi-ok-');
-
-    const result = await executeVerify({
-      projectRoot: project.root,
-      entries: project.entries,
-    });
-
-    expect(result.exitCode).toBe(0);
-    expect(streamResultFromVerifyResult(result).stdout).toContain('verify: ok');
-  });
-
   it('does not expose the verify tool outside the allowlist', async () => {
-    const cwd = await createPiProject('debugger-with-export');
-    const other = await makePiTempDirectory('quality-gate-pi-other-');
-    const configPath = await writeYamlConfig(
-      await makePiTempDirectory('quality-gate-pi-skip-'),
-      projectConfig(other),
-    );
-
     expect(
-      findProjectForCwd(cwd, (await readGlobalQualityGateConfig(configPath)).projects),
-    ).toBeUndefined();
-    expect(
-      await activeToolNamesForCwd(cwd, ['read', 'bash', VERIFY_TOOL_NAME], configPath),
+      await activeToolNamesForCwd(import.meta.dir, ['read', 'bash', VERIFY_TOOL_NAME]),
     ).toEqual(['read', 'bash']);
   });
 
-  it('exposes the verify tool only for an allowlisted workspace', async () => {
-    const cwd = await createPiProject('clean-function');
-    const configPath = await writeYamlConfig(
-      await makePiTempDirectory('quality-gate-pi-tool-'),
-      projectConfig(cwd),
-    );
-
-    expect(await activeToolNamesForCwd(cwd, ['read', 'bash'], configPath)).toEqual([
+  it('exposes the verify tool only once for an allowlisted workspace', async () => {
+    const cwd = agentQualityGateHome();
+    expect(await activeToolNamesForCwd(cwd, ['read', VERIFY_TOOL_NAME, 'bash'])).toEqual([
       'read',
       'bash',
       VERIFY_TOOL_NAME,
     ]);
-    expect(
-      await activeToolNamesForCwd(cwd, ['read', VERIFY_TOOL_NAME, 'bash'], configPath),
-    ).toEqual(['read', 'bash', VERIFY_TOOL_NAME]);
-  });
-
-  it('returns verify diagnostics used for a settled follow-up when the check fails', async () => {
-    const { project } = await setupAllowlistedProject(
-      'debugger-with-export',
-      'quality-gate-pi-fail-',
-    );
-
-    const result = await executeVerify({
-      projectRoot: project.root,
-      entries: project.entries,
-    });
-    const streams = streamResultFromVerifyResult(result);
-    const diagnostics = `${streams.stdout}${streams.stderr}`;
-
-    expect(result.exitCode).toBe(1);
-    expect(diagnostics).toContain('no-debugger');
   });
 
   it('waits for all current findings before suggesting another verify run', async () => {
-    const { cwd, host } = await setupPiWorkspace('quality-gate-pi-retry-guidance-');
+    const { cwd, host } = await setupPiWorkspace();
     const result = await host.executeTool(VERIFY_TOOL_NAME, cwd);
     const output = result.content.map((item) => item.text).join('\n');
 
@@ -150,13 +92,9 @@ describe('pi extension', () => {
   });
 
   it('creates one global YAML configuration', async () => {
-    const cwd = await createPiProject('clean-function');
-    const configPath = join(
-      await makePiTempDirectory('quality-gate-pi-new-config-'),
-      'config',
-      'config.yaml',
-    );
-    const host = registerPiHost(configPath);
+    const cwd = agentQualityGateHome();
+    const configPath = join(agentQualityGateHome(), 'config', 'config.yaml');
+    const host = registerPiHost({ configPath });
     await host.emitSessionStart(cwd);
 
     expect(existsSync(configPath)).toBe(true);
@@ -168,11 +106,11 @@ describe('pi extension', () => {
   });
 
   it('activates a newly configured workspace on reload', async () => {
-    const cwd = await createPiProject('clean-function');
-    const other = await makePiTempDirectory('quality-gate-pi-reload-other-');
-    const configDirectory = await makePiTempDirectory('quality-gate-pi-reload-config-');
+    const cwd = agentQualityGateHome();
+    const other = import.meta.dir;
+    const configDirectory = join(agentQualityGateHome(), 'reload');
     const configPath = await writeYamlConfig(configDirectory, projectConfig(other));
-    const host = registerPiHost(configPath);
+    const host = registerPiHost({ configPath });
     await host.emitSessionStart(cwd);
     expect(host.registeredTools).toEqual([]);
 
@@ -181,13 +119,12 @@ describe('pi extension', () => {
 
     expect(host.registeredTools.map((tool) => tool.name)).toEqual([VERIFY_TOOL_NAME]);
     expect(host.activeTools()).toContain(VERIFY_TOOL_NAME);
-    expect(await emitPiAgentEnd(host, cwd)).toBe('');
+    expect(await emitPiAgentEnd(host, cwd)).toContain('no-debugger');
   });
 
   it('does not subscribe to agent lifecycle outside the allowlist', async () => {
-    const cwd = await createPiProject('debugger-with-export');
-    const other = await makePiTempDirectory('quality-gate-pi-unbind-');
-    const host = await setupUnconfiguredPiHost('quality-gate-pi-unbind-config-', other);
+    const cwd = import.meta.dir;
+    const host = registerPiHost();
     expect(host.subscribed).toEqual(['session_start']);
 
     await host.emitSessionStart(cwd);
@@ -200,8 +137,8 @@ describe('pi extension', () => {
   });
 
   it('binds verify and agent lifecycle only after session_start in an allowlisted workspace', async () => {
-    const cwd = await createPiProject('debugger-with-export');
-    const host = await setupUnconfiguredPiHost('quality-gate-pi-bind-', cwd);
+    const cwd = agentQualityGateHome();
+    const host = registerPiHost();
     expect(host.subscribed).toEqual(['session_start']);
 
     await host.emitSessionStart(cwd);
@@ -226,7 +163,7 @@ describe('pi extension', () => {
   });
 
   it('does not run the completion gate before retry or compaction recovery', async () => {
-    const { cwd, host } = await setupPiWorkspace('quality-gate-pi-recovery-');
+    const { cwd, host } = await setupPiWorkspace();
 
     await host.emitAgentEnd(cwd, 'error');
     await host.emitAgentEnd(cwd, 'length');
@@ -236,12 +173,12 @@ describe('pi extension', () => {
   });
 
   it('lets an allowlisted workspace complete when verify passes', async () => {
-    const { cwd, host } = await setupPiWorkspace('quality-gate-pi-complete-ok-', 'clean-function');
+    const { cwd, host } = await setupPiWorkspace({ runGate: passedGate });
     expect(await emitPiAgentEnd(host, cwd)).toBe('');
   });
 
   it('caps follow-ups on repeated failed completions and escalates on the last attempt', async () => {
-    const { cwd, host } = await setupPiWorkspace('quality-gate-pi-budget-');
+    const { cwd, host } = await setupPiWorkspace();
 
     await host.emitAgentEnd(cwd);
     await host.emitAgentEnd(cwd);

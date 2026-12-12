@@ -1,14 +1,7 @@
 import { join } from 'node:path';
-import { afterEach } from 'bun:test';
-
 import { readFixture } from '#system/tests/support/fixture-files.ts';
-import {
-  makeTrackedTempDirectory,
-  removeTrackedTempDirectories,
-} from '#system/tests/support/tracked-temp-directories.ts';
 import type { Diagnostic } from '#system/gate/run/check-result.ts';
 
-export const tempDirectories: string[] = [];
 export const FIXTURES_ROOT = join(
   import.meta.dir,
   '../../../../system/tests/gate/.quality-fixtures',
@@ -152,11 +145,3 @@ export function packageBoundaryDiagnostics(): Diagnostic[] {
     },
   ];
 }
-
-export async function makeTempDirectory(prefix: string): Promise<string> {
-  return await makeTrackedTempDirectory(tempDirectories, prefix);
-}
-
-afterEach(async () => {
-  await removeTrackedTempDirectories(tempDirectories);
-});

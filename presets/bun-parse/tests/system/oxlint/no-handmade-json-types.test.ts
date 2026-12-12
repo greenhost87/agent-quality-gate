@@ -1,30 +1,21 @@
 import { expect, test } from 'bun:test';
 
-import { runOxlintFixture } from './run-oxlint.ts';
+import { runRule } from './run-rule.ts';
 
 const rule = 'bun-parse/no-handmade-json-types';
 const typeMessage = 'Replace generic JSON types and schemas with v.InferOutput<typeof Schema>.';
 
 async function expectRejected(fixture: string, messages: readonly string[]) {
-  const result = await runOxlintFixture(
-    `no-handmade-json-types/invalid/${fixture}`,
-    'schema.ts',
-    rule,
-  );
-  expect(result.status).not.toBe(0);
+  const result = await runRule(`no-handmade-json-types/invalid/${fixture}`, 'schema.ts', rule);
+
   for (const message of messages) {
-    expect(result.output).toContain(message);
+    expect(result).toContain(message);
   }
 }
 
 async function expectAllowed(fixture: string) {
-  const result = await runOxlintFixture(
-    `no-handmade-json-types/valid/${fixture}`,
-    'schema.ts',
-    rule,
-  );
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+  const result = await runRule(`no-handmade-json-types/valid/${fixture}`, 'schema.ts', rule);
+  expect(result).toEqual([]);
 }
 
 test('no-handmade-json-types rejects classic JsonValue pair', async () => {
@@ -68,13 +59,12 @@ test('no-handmade-json-types rejects loose v.record string unknown schema', asyn
 });
 
 test('no-handmade-json-types rejects qualified InferOutput of a loose schema', async () => {
-  const result = await runOxlintFixture(
+  const result = await runRule(
     'no-handmade-json-types/invalid/qualified-infer-output',
     'schema.ts',
     rule,
   );
-  expect(result.status).not.toBe(0);
-  expect(result.output.split(typeMessage)).toHaveLength(3);
+  expect(result.filter((text) => text === typeMessage)).toHaveLength(2);
 });
 
 test('no-handmade-json-types rejects valibot isPlainObject predicate', async () => {

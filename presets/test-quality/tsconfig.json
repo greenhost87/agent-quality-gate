@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "incremental": true,
+    "tsBuildInfoFile": ".aqg/cache/tsc/verify.tsbuildinfo"
+  },
+  "include": ["oxlint/**/*.ts", "tests/**/*.ts"],
+  "exclude": [".quality-fixtures/**", "node_modules/**"]
+}

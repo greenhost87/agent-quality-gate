@@ -49,7 +49,7 @@ bun .aqg/database-sqlite/scripts/sync-database-sqlite-managed.ts
 bun .aqg/database-sqlite/scripts/sync-database-sqlite-managed.ts /path/to/project
 ```
 
-Rerun verify after syncing.
+Rerun verify after syncing. If a previous relocation left another example with the same filename under the preset's `.aqg` directory, copy the exact example path reported by verify instead; the helper does not choose between multiple relocated examples.
 
 ## Bun references
 
@@ -67,14 +67,17 @@ presets:
   database-sqlite: {}
 ```
 
-To keep the managed connection, migration runner, and DAO modules under an application source tree, configure a project-relative directory:
+To keep the managed files under an application source tree, configure project-relative paths:
 
 ```yaml
 presets:
   database-sqlite:
-    databaseDirectory: src/server/database
+    databaseDirectory: cli/src/system/database
+    testDatabasePath: cli/src/tests/setup/testDatabase.ts
+  config:
+    environmentPath: cli/src/system/config/environment.ts
 ```
 
-`connection.ts` and `migrate.ts` are relocated together. `tests/setup/testDatabase.ts` remains in the test tree. Absolute paths, parent traversal, and backslashes are ignored.
+`connection.ts` and `migrate.ts` are relocated together. `testDatabasePath` relocates the test helper and its exact lint exemption independently; it defaults to `tests/setup/testDatabase.ts` and must retain the filename `testDatabase.ts`. Absolute paths, parent traversal, and backslashes are ignored.
 
-Managed file contents retain their canonical `@/system/database/connection`, `@/system/database/migrate`, and `@/system/config/environment` imports. Configure project aliases to resolve them to the relocated files; relocation does not rewrite the payload imports.
+Relocation leaves the managed files byte-for-byte unchanged. For the layout above, a `cli/tsconfig.json` can map `@/*` to `./src/*`. This resolves the canonical `@/system/database/*`, `@/system/config/environment`, and `@/tests/setup/testDatabase` imports without rewriting the payload or the examples.

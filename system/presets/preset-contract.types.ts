@@ -1,6 +1,6 @@
 import type { OxlintRuleSetting } from './write-oxlint-config.js';
 import type { CheckResult } from '../gate/run/check-result.js';
-import type { CombinedUiSection, DeadCodeIssueArrays } from '../gate/run/fallow/json-schemas.js';
+import type { DeadCodeIssueArrays } from '../gate/run/fallow/json-schemas.js';
 
 export const PRESET_DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies'] as const;
 export type PresetDependencySection = (typeof PRESET_DEPENDENCY_SECTIONS)[number];
@@ -13,6 +13,8 @@ export type PresetProjectDependency = {
 };
 
 export type PresetOxlintOverride = {
+  env?: Readonly<Record<string, boolean>>;
+  globals?: Readonly<Record<string, 'readonly'>>;
   files: string[];
   rules: Record<string, OxlintRuleSetting>;
 };
@@ -21,6 +23,7 @@ export type PresetManagedFile = {
   destination: string;
   source: string;
   contentHash?: string;
+  syntaxHash?: string;
   exampleOnly?: boolean;
 };
 
@@ -50,6 +53,7 @@ export type ResolvedManagedFile = {
   absoluteSource: string;
   presetName: string;
   contentHash?: string;
+  syntaxHash?: string;
   exampleOnly?: boolean;
 };
 
@@ -120,10 +124,6 @@ export type PresetVerifyContext = {
   ignorePatterns: readonly string[];
   fallowConfigPath: string;
   managedFilePaths: ReadonlySet<string>;
-  fallowUiCoverage: CombinedUiSection | undefined;
-  fallowUiAudit?: {
-    findings: readonly { rule: string; path: string; line: number; message: string }[];
-  };
   fallowCheckSection: DeadCodeIssueArrays | undefined;
 };
 
@@ -134,5 +134,3 @@ export type PresetCheckModule = {
   ) => CheckResult | undefined | Promise<CheckResult | undefined>;
   runToolChecks?: (context: PresetVerifyContext, presetConfig?: object) => Promise<CheckResult[]>;
 };
-
-export const PRESET_CHECK_MODULE_BASENAMES = ['check.js', 'check.ts'] as const;

@@ -1,4 +1,5 @@
-import { TOML } from 'bun';
+import { updateServerTable } from './update-server-table.js';
+import { basename } from 'node:path';
 import * as v from 'valibot';
 
 import {
@@ -6,13 +7,7 @@ import {
   MCP_TOOL_TIMEOUT_SECONDS,
   STOP_HOOK_TIMEOUT_SECONDS,
 } from '#system/config/tuning/tuning.js';
-import {
-  pathExists,
-  readJsonFile,
-  readTextFile,
-  writeJsonFile,
-  writeTextFile,
-} from '#system/process/files/files.js';
+import { readTextFile, writeTextFile } from '#system/process/files/files.js';
 
 const MCP_SERVER_NAME = 'agent-quality-gate';
 const ConfigDocumentSchema = v.looseObject({});
@@ -26,56 +21,85 @@ const ExecHookCommandSchema = v.looseObject({
   args: v.optional(v.array(v.union([v.string(), v.number(), v.boolean(), v.null()]))),
 });
 const CommandStringHookSchema = v.looseObject({ command: v.optional(v.string()) });
-const TomlDocumentSchema = v.looseObject({});
-
 export type ConfigDocument = v.InferOutput<typeof ConfigDocumentSchema>;
 
-function asDocument(value: ConfigDocument | undefined): ConfigDocument {
-  return value ?? {};
-}
-
 function isAqgStopHookCommand(command: string): boolean {
-  return command.includes('agent-quality-gate') && command.includes('stop-hook');
+  return (
+    command.includes('stop-hook') &&
+    (command.includes('agent-quality-gate') || /(?:^|\/)aqg(?:['"\s]|$)/u.test(command))
+  );
 }
 
-export async function readConfigDocument(path: string): Promise<ConfigDocument> {
-  if (!(await pathExists(path))) {
-    return {};
-  }
+function entryCommand(path: string, args: readonly string[]): { command: string; args: string[] } {
+  return basename(path) === 'aqg'
+    ? { command: path, args: [...args] }
+    : {
+        command: 'bun',
+        args: [
+          path,
+          ...args.filter((arg) => arg !== 'mcp' && arg !== 'stop-hook' && arg !== 'cursor'),
+        ],
+      };
+}
+
+function shellArgument(value: string): string {
+  return /^[a-zA-Z0-9_./:-]+$/u.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+export type ConfigEdit = { path: string; original?: string; text: string };
+
+async function originalConfig(path: string) {
   try {
-    return await readJsonFile(path, ConfigDocumentSchema);
-  } catch {
-    return {};
+    return await readTextFile(path);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
+    throw error;
   }
 }
 
-export async function writeConfigDocument(path: string, value: ConfigDocument): Promise<void> {
-  await writeJsonFile(path, value);
+export async function prepareJsonConfig(
+  path: string,
+  wire: (document: ConfigDocument) => ConfigDocument,
+): Promise<ConfigEdit> {
+  const original = await originalConfig(path);
+  try {
+    const document = v.parse(
+      v.pipe(v.string(), v.parseJson(), ConfigDocumentSchema),
+      original ?? '{}',
+    );
+    return { path, original, text: JSON.stringify(wire(document), null, 2) + '\n' };
+  } catch (error) {
+    throw new Error('Cannot update ' + path + ' - ' + String(error), { cause: error });
+  }
 }
 
-export async function writeWiredConfig(
-  configPath: string,
-  targetPath: string,
-  wire: (document: ConfigDocument, path: string) => ConfigDocument,
-): Promise<void> {
-  await writeConfigDocument(configPath, wire(await readConfigDocument(configPath), targetPath));
+export async function applyConfigEdits(edits: ConfigEdit[]) {
+  for (const edit of edits) {
+    if ((await originalConfig(edit.path)) !== edit.original)
+      throw new Error('Config changed during installation - ' + edit.path);
+  }
+  for (const { path, original, text } of edits) {
+    if (original !== text) await writeTextFile(path, text);
+  }
 }
 
 export function mcpServerConfig(mcpServerPath: string): ConfigDocument {
-  return { type: 'stdio', command: 'bun', args: [mcpServerPath] };
+  return { type: 'stdio', ...entryCommand(mcpServerPath, ['mcp']) };
 }
 
-export function stopHookCommand(stopHookPath: string): string {
-  return `bun ${stopHookPath}`;
+export function shellEntryCommand(path: string, args: readonly string[]): string {
+  const command = entryCommand(path, args);
+  return [command.command, ...command.args].map(shellArgument).join(' ');
+}
+
+export function stopHookCommand(stopHookPath: string, harness = 'cursor'): string {
+  return shellEntryCommand(stopHookPath, ['stop-hook', harness]);
 }
 
 /** Merge agent-quality-gate into a Cursor mcp.json document. */
 export function wireMcpDocument(document: ConfigDocument, mcpServerPath: string): ConfigDocument {
   const root: ConfigDocument = { ...document };
-  const mcpServersResult = v.safeParse(ConfigDocumentSchema, root.mcpServers);
-  const mcpServers: ConfigDocument = {
-    ...asDocument(mcpServersResult.success ? mcpServersResult.output : undefined),
-  };
+  const mcpServers = v.parse(v.optional(ConfigDocumentSchema, {}), root.mcpServers);
   mcpServers[MCP_SERVER_NAME] = mcpServerConfig(mcpServerPath);
   root.mcpServers = mcpServers;
   return root;
@@ -87,14 +111,8 @@ export function wireHooksDocument(document: ConfigDocument, stopHookPath: string
   if (root.version === undefined) {
     root.version = 1;
   }
-  const hooksResult = v.safeParse(ConfigDocumentSchema, root.hooks);
-  const hooks: ConfigDocument = {
-    ...asDocument(hooksResult.success ? hooksResult.output : undefined),
-  };
-  const existingStop = v.safeParse(v.array(ConfigDocumentSchema), hooks.stop);
-  const stop: ConfigDocument[] = existingStop.success
-    ? existingStop.output.map((entry) => ({ ...entry }))
-    : [];
+  const hooks = v.parse(v.optional(ConfigDocumentSchema, {}), root.hooks);
+  const stop = v.parse(v.optional(v.array(ConfigDocumentSchema), []), hooks.stop);
   const command = stopHookCommand(stopHookPath);
   const existingIndex = stop.findIndex((entry) => {
     const parsed = v.safeParse(StopHookEntrySchema, entry);
@@ -114,7 +132,7 @@ export function wireHooksDocument(document: ConfigDocument, stopHookPath: string
 }
 
 export function aqgStopHookHaystackIncludes(haystack: string): boolean {
-  return haystack.includes('stop-hook') && haystack.includes('agent-quality-gate');
+  return isAqgStopHookCommand(haystack);
 }
 
 export function isExecFormAqgStopHook(hook: ConfigDocument): boolean {
@@ -136,8 +154,7 @@ export function isCommandStringAqgStopHook(hook: ConfigDocument): boolean {
 }
 
 function cloneNestedStopGroups(hooksDocument: ConfigDocument): ConfigDocument[] {
-  const groupsResult = v.safeParse(v.array(NestedDocumentSchema), hooksDocument.Stop);
-  const groups = groupsResult.success ? groupsResult.output : [];
+  const groups = v.parse(v.optional(v.array(NestedDocumentSchema), []), hooksDocument.Stop);
   return groups.map((entry) => {
     const group: ConfigDocument = { ...entry };
     const hooksResult = v.safeParse(v.array(NestedDocumentSchema), entry.hooks);
@@ -173,14 +190,14 @@ function wireNestedStopHooksDocument(
   stopHookPath: string,
   createHook: (path: string) => ConfigDocument,
   isAqgStopHook: (hook: ConfigDocument) => boolean,
+  event = 'Stop',
 ): ConfigDocument {
   const root: ConfigDocument = { ...document };
-  const hooksResult = v.safeParse(NestedDocumentSchema, root.hooks);
-  const hooks: ConfigDocument = hooksResult.success ? { ...hooksResult.output } : {};
-  const stop = cloneNestedStopGroups(hooks);
+  const hooks = v.parse(v.optional(NestedDocumentSchema, {}), root.hooks);
+  const stop = cloneNestedStopGroups({ Stop: hooks[event] });
   const nextHook = createHook(stopHookPath);
   if (!replaceNestedAqgStopHooks(stop, nextHook, isAqgStopHook)) stop.push({ hooks: [nextHook] });
-  hooks.Stop = stop;
+  hooks[event] = stop;
   root.hooks = hooks;
   return root;
 }
@@ -188,8 +205,8 @@ function wireNestedStopHooksDocument(
 const VERIFY_PERMISSION = 'mcp__agent-quality-gate__verify';
 const StopHookConfigSchema = v.object({
   type: v.literal('command'),
-  command: v.literal('bun'),
-  args: v.tuple([v.string(), v.string()]),
+  command: v.string(),
+  args: v.array(v.string()),
   timeout: v.number(),
 });
 export type StopHookConfig = v.InferOutput<typeof StopHookConfigSchema>;
@@ -197,19 +214,14 @@ export type StopHookConfig = v.InferOutput<typeof StopHookConfigSchema>;
 export function stopHookConfig(stopHookPath: string): StopHookConfig {
   return {
     type: 'command',
-    command: 'bun',
-    args: [stopHookPath, 'claude'],
+    ...entryCommand(stopHookPath, ['stop-hook', 'claude']),
     timeout: STOP_HOOK_TIMEOUT_SECONDS,
   };
 }
 
 function withVerifyPermission(document: ConfigDocument): ConfigDocument {
-  const permissionsResult = v.safeParse(NestedDocumentSchema, document.permissions);
-  const permissions: ConfigDocument = permissionsResult.success
-    ? { ...permissionsResult.output }
-    : {};
-  const allowResult = v.safeParse(v.array(v.string()), permissions.allow);
-  const allow = allowResult.success ? [...allowResult.output] : [];
+  const permissions = v.parse(v.optional(NestedDocumentSchema, {}), document.permissions);
+  const allow = v.parse(v.optional(v.array(v.string()), []), permissions.allow);
   if (!allow.includes(VERIFY_PERMISSION)) allow.push(VERIFY_PERMISSION);
   permissions.allow = allow;
   return { ...document, permissions };
@@ -219,24 +231,30 @@ function withVerifyPermission(document: ConfigDocument): ConfigDocument {
 export function wireClaudeSettingsDocument(
   document: ConfigDocument,
   stopHookPath: string,
+  subagents = false,
 ): ConfigDocument {
-  return withVerifyPermission(
-    wireNestedStopHooksDocument(document, stopHookPath, stopHookConfig, isExecFormAqgStopHook),
+  const updated = wireNestedStopHooksDocument(
+    document,
+    stopHookPath,
+    stopHookConfig,
+    isExecFormAqgStopHook,
   );
-}
-
-export async function writeWiredClaudeSettingsConfig(
-  settingsConfigPath: string,
-  stopHookPath: string,
-): Promise<void> {
-  const document = await readConfigDocument(settingsConfigPath);
-  await writeConfigDocument(settingsConfigPath, wireClaudeSettingsDocument(document, stopHookPath));
+  return withVerifyPermission(
+    subagents
+      ? wireNestedStopHooksDocument(
+          updated,
+          stopHookPath,
+          stopHookConfig,
+          isExecFormAqgStopHook,
+          'SubagentStop',
+        )
+      : updated,
+  );
 }
 
 export function codexMcpServerConfig(mcpServerPath: string): ConfigDocument {
   return {
-    command: 'bun',
-    args: [mcpServerPath],
+    ...entryCommand(mcpServerPath, ['mcp']),
     startup_timeout_sec: MCP_STARTUP_TIMEOUT_SECONDS,
     tool_timeout_sec: MCP_TOOL_TIMEOUT_SECONDS,
   };
@@ -245,68 +263,40 @@ export function codexMcpServerConfig(mcpServerPath: string): ConfigDocument {
 export function codexStopHookEntry(stopHookPath: string): ConfigDocument {
   return {
     type: 'command',
-    command: ['bun', stopHookPath, 'codex'].join(' '),
+    command: stopHookCommand(stopHookPath, 'codex'),
     timeout: STOP_HOOK_TIMEOUT_SECONDS,
   };
-}
-
-function parseTomlDocument(text: string): ConfigDocument {
-  try {
-    const result = v.safeParse(TomlDocumentSchema, TOML.parse(text));
-    return result.success ? result.output : {};
-  } catch {
-    return {};
-  }
-}
-
-async function readTomlDocument(path: string): Promise<ConfigDocument> {
-  if (!(await pathExists(path))) return {};
-  return parseTomlDocument(await readTextFile(path));
-}
-
-async function writeTomlDocument(path: string, value: ConfigDocument): Promise<void> {
-  const serialized = TOML.stringify(value);
-  await writeTextFile(path, serialized.endsWith('\n') ? serialized : serialized.concat('\n'));
-}
-
-/** Merge the agent-quality-gate MCP server into a Codex config.toml document. */
-export function wireCodexConfigDocument(
-  document: ConfigDocument,
-  mcpServerPath: string,
-): ConfigDocument {
-  const root: ConfigDocument = { ...document };
-  const mcpServersResult = v.safeParse(TomlDocumentSchema, root.mcp_servers);
-  const mcpServers: ConfigDocument = mcpServersResult.success ? { ...mcpServersResult.output } : {};
-  mcpServers[MCP_SERVER_NAME] = codexMcpServerConfig(mcpServerPath);
-  root.mcp_servers = mcpServers;
-  return root;
 }
 
 /** Merge the Stop hook into a Codex hooks.json document. */
 export function wireCodexHooksDocument(
   document: ConfigDocument,
   stopHookPath: string,
+  subagents = false,
 ): ConfigDocument {
-  return wireNestedStopHooksDocument(
+  const updated = wireNestedStopHooksDocument(
     document,
     stopHookPath,
     codexStopHookEntry,
     isCommandStringAqgStopHook,
   );
+  return subagents
+    ? wireNestedStopHooksDocument(
+        updated,
+        stopHookPath,
+        codexStopHookEntry,
+        isCommandStringAqgStopHook,
+        'SubagentStop',
+      )
+    : updated;
 }
 
-export async function writeWiredCodexConfigs(
-  configPath: string,
-  hooksConfigPath: string,
-  mcpServerPath: string,
-  stopHookPath: string,
-): Promise<void> {
-  await writeTomlDocument(
-    configPath,
-    wireCodexConfigDocument(await readTomlDocument(configPath), mcpServerPath),
-  );
-  await writeConfigDocument(
-    hooksConfigPath,
-    wireCodexHooksDocument(await readConfigDocument(hooksConfigPath), stopHookPath),
-  );
+export async function prepareCodexConfig(path: string, binary: string): Promise<ConfigEdit> {
+  const original = await originalConfig(path);
+  try {
+    const text = updateServerTable(original ?? '', MCP_SERVER_NAME, codexMcpServerConfig(binary));
+    return { path, original, text };
+  } catch (error) {
+    throw new Error('Cannot update ' + path + ' - ' + String(error), { cause: error });
+  }
 }

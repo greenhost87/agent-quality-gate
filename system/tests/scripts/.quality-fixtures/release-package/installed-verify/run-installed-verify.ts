@@ -21,7 +21,9 @@ if (
 const examplePath = join(process.cwd(), '.aqg', 'config', 'system', 'config', 'environment.ts');
 const managedPath = join(process.cwd(), 'system', 'config', 'environment.ts');
 await mkdir(join(process.cwd(), 'system', 'config'), { recursive: true });
-await Bun.write(managedPath, await Bun.file(examplePath).text());
+// Exercise native parser resolution from the installed package after a formatter pass.
+const example = await Bun.file(examplePath).text();
+await Bun.write(managedPath, example.replaceAll('\n', '\r\n'));
 
 const second = await executeVerify({
   projectRoot: process.cwd(),

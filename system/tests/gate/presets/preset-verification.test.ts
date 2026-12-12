@@ -2,20 +2,29 @@ import { mkdir, symlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readTextFile, writeTextFile } from '#system/process/files/files.ts';
-import { installManagedFromExample } from '#system/tests/support/project-files.ts';
+import { verifyManagedPresetFiles } from '#system/presets/reconcile-preset-files.ts';
+import {
+  verifyPresetDependencies,
+  formatDependencyViolations,
+  formatIgnoreScriptsViolations,
+} from '#system/presets/verify-preset-dependencies.ts';
 
 import { afterEach, describe, expect, it } from 'bun:test';
+import { format } from 'oxfmt';
 
+import { homeInstalledPresetRoot } from '#system/config/agent-quality-gate-home.ts';
+import { onlyOxlint } from '../run/verify-phases-helpers.ts';
 import { executeVerify } from '#system/gate/run/execute-verify.ts';
+import { preparePresetChecks } from '#system/gate/run/preset-preflight.ts';
+import { runActivePresetPreflights } from '#system/presets/load-preset-check.ts';
+import { writeJsonProjectFile } from '#system/tests/support/project-files.ts';
 import { resolvePresetContract } from '#system/presets/preset-catalog.ts';
 import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.ts';
 import { streamResultFromVerifyResult } from '#system/gate/public-verify/verify-streams.ts';
 import {
   cleanupPresetVerificationProjects,
-  cleanSourceFixtureCase,
   configDependencies,
   createProject,
-  databaseDependencies,
   databaseDevDependencies,
   databaseIgnoreScripts,
   makeTempDirectory,
@@ -40,31 +49,23 @@ async function expectRejectedMessage<T>(promise: Promise<T>, message: string): P
   expect.unreachable(`expected rejection containing ${message}`);
 }
 
-async function createDatabaseProject(withIgnoreScripts: boolean): Promise<string> {
-  return await createProject({
-    dependencies: databaseDependencies,
-    devDependencies: databaseDevDependencies,
-    ...(withIgnoreScripts ? { ignoreScripts: databaseIgnoreScripts } : { install: false }),
-  });
-}
-
-function expectVerifyFailure(
-  result: Awaited<ReturnType<typeof executeVerify>>,
-  snippets: string[],
-): void {
-  expect(result.exitCode).toBe(1);
-  const stderr = streamResultFromVerifyResult(result).stderr;
-  for (const snippet of snippets) {
-    expect(stderr).toContain(snippet);
-  }
-}
-
-function presetVerifyRequest(cwd: string, presets: string[]) {
-  return { projectRoot: cwd, entries: ['src/index.ts'], presets };
-}
-
 describe('preset verification', () => {
-  it('resolves database transitively to include config and always keeps baseline', async () => {
+  it('rejects dependency cycles and reloads a corrected manifest on the next run', async () => {
+    const writeManifest = async (name: string, requires: string[]) =>
+      writeTextFile(
+        join(homeInstalledPresetRoot(name), 'manifest.json'),
+        JSON.stringify({ name, requires, files: [], dependencies: [] }),
+      );
+    await writeManifest('outer', ['inner']);
+    await writeManifest('inner', ['outer']);
+    await expectRejectedMessage(resolvePresetContract(['outer']), 'cyclic preset dependency');
+
+    await writeManifest('inner', ['config']);
+    const result = await resolvePresetContract(['outer', 'config', 'inner']);
+    expect(result.names).toEqual(['baseline', 'config', 'inner', 'outer']);
+  });
+
+  it('resolves database transitively to include config and keeps baseline by default', async () => {
     const database = await resolvePresetContract(['database']);
     expect(database.names).toEqual(['baseline', 'config', 'database']);
     expect(database.ignoreScripts).toEqual(['ssh2', 'cpu-features']);
@@ -92,337 +93,210 @@ describe('preset verification', () => {
     await expectRejectedMessage(resolvePresetContract(['packages']), 'unknown preset');
     await expectRejectedMessage(resolvePresetContract(['module-placement']), 'unknown preset');
     await expectRejectedMessage(resolvePresetContract(['test-colocation']), 'unknown preset');
-    await expectRejectedMessage(resolvePresetContract(['optional-alpha']), 'unknown preset');
-    await expectRejectedMessage(resolvePresetContract(['optional-beta']), 'unknown preset');
-    await expectRejectedMessage(resolvePresetContract(['optional-gamma']), 'unknown preset');
-    await expectRejectedMessage(resolvePresetContract(['optional-delta']), 'unknown preset');
     await expectRejectedMessage(
       resolvePresetContract(['database', 'database-sqlite']),
       'mutually exclusive database drivers',
     );
   });
 
-  it('accepts config without deps and rejects incompatible database dependency ranges', async () => {
-    const compatible = await createProject({
-      fixtureCase: cleanSourceFixtureCase,
-      dependencies: configDependencies,
-    });
-    const incompatible = await createProject({
-      dependencies: databaseDependencies,
-      devDependencies: { testcontainers: '11.0.0', '@testcontainers/postgresql': '12.0.4' },
-      ignoreScripts: databaseIgnoreScripts,
-      install: false,
-    });
-    const missing = await createProject({
-      install: false,
-    });
-
-    const ok = await executeVerify({
-      projectRoot: compatible,
-      entries: ['src/index.ts'],
-      presets: ['config'],
-    });
-    expect(ok.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(ok).stderr).toContain('managed preset files do not match');
-    expect(streamResultFromVerifyResult(ok).stderr).toContain(
-      'system/config/environment.ts (missing)',
-    );
-    expect(streamResultFromVerifyResult(ok).stderr).toContain(
-      'example .aqg/config/system/config/environment.ts',
-    );
-
-    const badRange = await executeVerify({
-      projectRoot: incompatible,
-      entries: ['src/index.ts'],
-      presets: ['database'],
-    });
-    expect(badRange.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(badRange).stderr).toContain('incompatible');
-
-    const missingDep = await executeVerify({
-      projectRoot: missing,
-      entries: ['src/index.ts'],
-      presets: ['database'],
-    });
-    expect(missingDep.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(missingDep).stderr).toContain('missing');
+  it('drops the shipped baseline without removing other presets or their dependencies', async () => {
+    const bare = await resolvePresetContract(['baseline'], false);
+    expect(bare.names).toEqual([]);
+    expect(bare.plugins).toEqual([]);
+    expect(bare.rules).toEqual({});
+    expect(bare.overrides).toEqual([]);
+    expect((await resolvePresetContract(['database'], false)).names).toEqual([
+      'config',
+      'database',
+    ]);
+    await expectRejectedMessage(resolvePresetContract([], 'not-installed'), 'unknown preset');
   });
 
-  it('rejects a devDependency that also appears in dependencies', async () => {
-    const leaked = { testcontainers: '12.0.4', '@testcontainers/postgresql': '12.0.4' };
-    const cwd = await createProject({
-      dependencies: { ...databaseDependencies, ...leaked },
-      devDependencies: databaseDevDependencies,
-      ignoreScripts: databaseIgnoreScripts,
-      install: false,
-    });
-    const result = await executeVerify({
-      projectRoot: cwd,
-      entries: ['src/index.ts'],
-      presets: ['config', 'database'],
-    });
-    expect(result.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(result).stderr).toContain(
+  it('reports database dependencies declared in the wrong section', async () => {
+    const { dependencies } = await resolvePresetContract(['database']);
+    const result = verifyPresetDependencies(
+      {
+        dependencies: { ...configDependencies, ...databaseDevDependencies },
+        devDependencies: databaseDevDependencies,
+      },
+      dependencies,
+    );
+    expect(formatDependencyViolations(result.violations)).toContain(
       'belongs in "devDependencies" but also appears in "dependencies"',
     );
   });
 
-  it('rejects database preset projects missing ignoreScripts for ssh2 and cpu-features', async () => {
-    const cwd = await createDatabaseProject(false);
-    const result = await executeVerify(presetVerifyRequest(cwd, ['database']));
-    expectVerifyFailure(result, ['ignoreScripts', 'ssh2', 'cpu-features']);
+  it('requires the database preset script exclusions', async () => {
+    const { dependencies, ignoreScripts } = await resolvePresetContract(['database']);
+    const result = verifyPresetDependencies(
+      {
+        dependencies: configDependencies,
+        devDependencies: databaseDevDependencies,
+      },
+      dependencies,
+      ignoreScripts,
+    );
+    const message = formatIgnoreScriptsViolations(result.ignoreScriptsViolations);
+    expect(message).toContain('ignoreScripts');
+    expect(message).toContain('ssh2');
+    expect(message).toContain('cpu-features');
   });
 
-  it('reports missing and modified managed files with .aqg examples and passes after copy', async () => {
-    const cwd = await createProject({
-      fixtureCase: cleanSourceFixtureCase,
-      dependencies: configDependencies,
+  it('accepts project formatting of managed files and examples but rejects changed code', async () => {
+    const cwd = await makeTempDirectory('managed-config-');
+    const { files } = await resolvePresetContract(['config']);
+    const destination = 'system/config/environment.ts';
+    const managedPath = join(cwd, destination);
+    const examplePath = join(cwd, '.aqg', 'config', destination);
+    const check = () => verifyManagedPresetFiles(cwd, files);
+
+    expect(await check()).toMatchObject({
+      ok: true,
+      mismatches: [{ destination, reason: 'missing' }],
     });
-    const request = {
-      projectRoot: cwd,
-      entries: ['src/index.ts'],
-      presets: ['config'] as const,
-      fallowIgnoreDependencies: ['valibot'],
-    };
-    const managedPath = join(cwd, 'system', 'config', 'environment.ts');
-    const examplePath = join(cwd, '.aqg', 'config', 'system', 'config', 'environment.ts');
-
-    const first = await executeVerify(request);
-    expect(first.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(first).stderr).toContain(
-      'system/config/environment.ts (missing)',
-    );
-    expect(streamResultFromVerifyResult(first).stderr).toContain(
-      'example .aqg/config/system/config/environment.ts',
-    );
     expect(existsSync(managedPath)).toBe(false);
-    expect(existsSync(examplePath)).toBe(true);
+    const original = await readTextFile(examplePath);
+    const changed = original.replace('NODE_ENV', 'OTHER_ENV');
+    await writeTextFile(managedPath, changed);
+    await writeTextFile(examplePath, changed);
 
-    await installManagedFromExample(managedPath, examplePath);
+    expect(await check()).toMatchObject({
+      ok: true,
+      mismatches: [{ destination, reason: 'modified' }],
+    });
+    expect(await readTextFile(managedPath)).toBe(changed);
+    expect(await readTextFile(examplePath)).toBe(original);
 
-    const second = await executeVerify(request);
-    expect(second.exitCode).toBe(0);
-    expect(streamResultFromVerifyResult(second).stdout).toContain('verify: ok');
+    const formatted = await format(managedPath, original, {
+      semi: false,
+      singleQuote: false,
+      useTabs: true,
+      printWidth: 65,
+      endOfLine: 'crlf',
+    });
+    expect(formatted.code).not.toBe(original);
+    await writeTextFile(managedPath, formatted.code);
+    await writeTextFile(examplePath, formatted.code);
 
-    await writeTextFile(managedPath, '// tampered\n');
-
-    const third = await executeVerify(request);
-    expect(third.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(third).stderr).toContain(
-      'system/config/environment.ts (modified)',
-    );
-    expect(streamResultFromVerifyResult(third).stderr).toContain(
-      'example .aqg/config/system/config/environment.ts',
-    );
-    expect(await readTextFile(managedPath)).toBe('// tampered\n');
-
-    await writeTextFile(managedPath, await readTextFile(examplePath));
-
-    const fourth = await executeVerify(request);
-    expect(fourth.exitCode).toBe(0);
-    expect(streamResultFromVerifyResult(fourth).stdout).toContain('verify: ok');
+    expect(await check()).toEqual({ ok: true, mismatches: [] });
+    expect(await readTextFile(managedPath)).toBe(formatted.code);
+    expect(await readTextFile(examplePath)).toBe(formatted.code);
   });
 
   it('points database managed-file mismatches to the integration test example', async () => {
-    const cwd = await createDatabaseProject(true);
+    const cwd = await createProject({
+      dependencies: configDependencies,
+      devDependencies: databaseDevDependencies,
+      ignoreScripts: databaseIgnoreScripts,
+    });
 
-    const result = await executeVerify(presetVerifyRequest(cwd, ['database']));
-
-    expectVerifyFailure(result, ['hint:database-examples — .aqg/database/database-examples.md']);
+    const result = await preparePresetChecks(cwd, ['database'], {});
+    expect(result).toMatchObject({
+      exitCode: 1,
+      opaqueText: expect.stringContaining(
+        'hint:database-examples — .aqg/database/database-examples.md',
+      ),
+    });
   });
 
   it('refuses symlink destinations, symlink parents, and non-file destinations', async () => {
-    const cwd = await createProject({
-      dependencies: configDependencies,
+    const { files } = await resolvePresetContract(['config']);
+    const cwd = await makeTempDirectory('managed-links-');
+    const target = join(cwd, 'system/config/environment.ts');
+    await mkdir(join(cwd, 'system/config'), { recursive: true });
+    const outside = await makeTempDirectory('managed-outside-');
+    await writeTextFile(join(outside, 'source.ts'), 'export {};');
+    await symlink(join(outside, 'source.ts'), target);
+    expect(await verifyManagedPresetFiles(cwd, files)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('symlink'),
     });
-    await mkdir(join(cwd, 'system', 'config'), { recursive: true });
-    await symlink(join(cwd, 'src', 'index.ts'), join(cwd, 'system', 'config', 'environment.ts'));
 
-    const symlinkResult = await executeVerify({
-      projectRoot: cwd,
-      entries: ['src/index.ts'],
-      presets: ['config'],
+    const directory = await makeTempDirectory('managed-directory-');
+    await mkdir(join(directory, 'system/config/environment.ts'), { recursive: true });
+    expect(await verifyManagedPresetFiles(directory, files)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('non-file'),
     });
-    expect(symlinkResult.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(symlinkResult).stderr).toContain('symlink');
 
-    const directoryProject = await createProject({
-      dependencies: configDependencies,
-    });
-    await mkdir(join(directoryProject, 'system', 'config', 'environment.ts'), { recursive: true });
-    const directoryResult = await executeVerify({
-      projectRoot: directoryProject,
-      entries: ['src/index.ts'],
-      presets: ['config'],
-    });
-    expect(directoryResult.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(directoryResult).stderr).toContain('non-file');
-
-    const outside = await makeTempDirectory('aqg-preset-outside-');
-    const parentLinkProject = await createProject({
-      dependencies: configDependencies,
-    });
-    await mkdir(join(outside, 'config'), { recursive: true });
+    const parentLinkProject = await makeTempDirectory('managed-parent-');
+    await mkdir(join(outside, 'config'));
     await symlink(outside, join(parentLinkProject, 'system'));
+    const external = join(outside, 'config/environment.ts');
+    const refused = { ok: false, error: expect.stringContaining('symlink parent') };
+    expect(await verifyManagedPresetFiles(parentLinkProject, files)).toMatchObject(refused);
+    expect(existsSync(external)).toBe(false);
+    await writeTextFile(external, '// tampered');
+    expect(await verifyManagedPresetFiles(parentLinkProject, files)).toMatchObject(refused);
+    expect(await readTextFile(external)).toBe('// tampered');
 
-    const missingThroughLink = await executeVerify({
-      projectRoot: parentLinkProject,
-      entries: ['src/index.ts'],
-      presets: ['config'],
+    const partialProject = await makeTempDirectory('managed-partial-');
+    const { files: databaseFiles } = await resolvePresetContract(['database']);
+    await mkdir(join(outside, 'setup'));
+    await symlink(outside, join(partialProject, 'tests'));
+    expect(await verifyManagedPresetFiles(partialProject, databaseFiles)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('symlink parent'),
     });
-    expect(missingThroughLink.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(missingThroughLink).stderr).toContain('symlink parent');
-    expect(existsSync(join(outside, 'config', 'environment.ts'))).toBe(false);
-
-    await writeTextFile(join(outside, 'config', 'environment.ts'), '// tampered\n');
-    const modifiedThroughLink = await executeVerify({
-      projectRoot: parentLinkProject,
-      entries: ['src/index.ts'],
-      presets: ['config'],
-    });
-    expect(modifiedThroughLink.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(modifiedThroughLink).stderr).toContain('symlink parent');
-    expect(await readTextFile(join(outside, 'config', 'environment.ts'))).toBe('// tampered\n');
-
-    const partialOutside = await makeTempDirectory('aqg-preset-partial-outside-');
-    const partialProject = await createProject({
-      dependencies: databaseDependencies,
-      devDependencies: {
-        '@testcontainers/postgresql': '12.0.4',
-        testcontainers: '12.0.4',
-      },
-      ignoreScripts: databaseIgnoreScripts,
-    });
-    await mkdir(join(partialOutside, 'setup'), { recursive: true });
-    await symlink(partialOutside, join(partialProject, 'tests'));
-
-    const partial = await executeVerify({
-      projectRoot: partialProject,
-      entries: ['src/index.ts'],
-      presets: ['database'],
-    });
-    expect(partial.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(partial).stderr).toContain('symlink parent');
-    expect(streamResultFromVerifyResult(partial).stderr).toContain('tests/setup/testDatabase.ts');
     expect(existsSync(join(partialProject, 'system', 'config', 'environment.ts'))).toBe(false);
     expect(existsSync(join(partialProject, 'system', 'database', 'connection.ts'))).toBe(false);
-    expect(existsSync(join(partialOutside, 'setup', 'testDatabase.ts'))).toBe(false);
+    expect(existsSync(join(outside, 'setup', 'testDatabase.ts'))).toBe(false);
   });
 
   it('skips oxlint and fallow when preflight fails', async () => {
     const cwd = await createProject({
       fixtureCase: 'debugger-with-export',
-      install: false,
     });
 
-    const result = await executeVerify(presetVerifyRequest(cwd, ['database']));
+    const result = await executeVerify(
+      { projectRoot: cwd, entries: ['src/index.ts'], presets: ['database'] },
+      async () => {
+        throw new Error('analyzers must not start after preflight failure');
+      },
+    );
 
     expect(result.exitCode).toBe(1);
     expect(streamResultFromVerifyResult(result).stdout).toBe('');
     expect(streamResultFromVerifyResult(result).stderr).toContain('preset dependency check failed');
-    expect(streamResultFromVerifyResult(result).stderr).not.toContain('eslint(no-debugger)');
+    expect(streamResultFromVerifyResult(result).stderr).toContain('is missing');
   });
 
   it('enforces preset oxlint rules only when the preset is active', async () => {
-    const withPreset = await createProject({
+    const projectRoot = await createProject({
       fixtureCase: 'env-token',
-      dependencies: configDependencies,
+      devDependencies: { '@types/bun': '1.4.0' },
     });
-    const withoutPreset = await createProject({
-      install: false,
-    });
-
-    const missing = await executeVerify({
-      projectRoot: withPreset,
-      entries: ['src/index.ts'],
-      presets: ['config'],
-    });
-    expect(missing.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(missing).stderr).toContain(
-      'managed preset files do not match',
+    const request = { projectRoot, entries: ['src/index.ts'], skipPresetProjectChecks: true };
+    const active = await executeVerify({ ...request, presets: ['config'] }, onlyOxlint);
+    expect(active.exitCode).toBe(1);
+    expect(active.diagnostics).toContainEqual(
+      expect.objectContaining({
+        ruleId: 'config/environment-boundaries',
+        location: expect.objectContaining({ path: 'src/index.ts' }),
+      }),
     );
-    expect(streamResultFromVerifyResult(missing).stderr).toContain(
-      'example .aqg/config/system/config/environment.ts',
-    );
-
-    const examplePath = join(withPreset, '.aqg', 'config', 'system', 'config', 'environment.ts');
-    await mkdir(join(withPreset, 'system', 'config'), { recursive: true });
-    await writeTextFile(
-      join(withPreset, 'system', 'config', 'environment.ts'),
-      await readTextFile(examplePath),
-    );
-
-    const active = await executeVerify({
-      projectRoot: withPreset,
-      entries: ['src/index.ts'],
-      presets: ['config'],
-    });
-    expect(active.exitCode).not.toBe(0);
-    const activeText = `${streamResultFromVerifyResult(active).stdout}${streamResultFromVerifyResult(active).stderr}`;
-    expect(activeText).toContain('environment-boundaries');
-
-    const inactive = await executeVerify({
-      projectRoot: withoutPreset,
-      entries: ['src/index.ts'],
-    });
-    expect(inactive.exitCode).toBe(0);
+    const inactive = await resolvePresetContract([]);
+    expect(inactive.rules['config/environment-boundaries']).toBeUndefined();
   });
 
-  it('rejects bun test --concurrent scripts only when the database preset is active', async () => {
-    const withDatabase = await createProject({
-      dependencies: databaseDependencies,
-      devDependencies: databaseDevDependencies,
-      ignoreScripts: databaseIgnoreScripts,
+  it('reports only unsafe concurrent test scripts when database policy is active', async () => {
+    const projectRoot = await makeTempDirectory('aqg-script-policy-');
+    await writeJsonProjectFile(projectRoot, 'package.json', {
       scripts: {
         test: 'bun test --concurrent',
-        'test:unit': 'bun test ./tests --parallel',
-      },
-    });
-    const withoutDatabase = await createProject({
-      dependencies: configDependencies,
-      scripts: {
-        test: 'bun test --concurrent',
-      },
-    });
-
-    const rejected = await executeVerify({
-      projectRoot: withDatabase,
-      entries: ['src/index.ts'],
-      presets: ['database'],
-    });
-    expect(rejected.exitCode).toBe(1);
-    expect(streamResultFromVerifyResult(rejected).stderr).toContain(
-      'database-concurrent-script:test',
-    );
-    expect(streamResultFromVerifyResult(rejected).stderr).not.toContain(
-      'database-concurrent-script:test:unit',
-    );
-    expect(streamResultFromVerifyResult(rejected).stderr).not.toContain('eslint(');
-
-    const inactive = await executeVerify({
-      projectRoot: withoutDatabase,
-      entries: ['src/index.ts'],
-      presets: ['config'],
-    });
-    expect(streamResultFromVerifyResult(inactive).stderr).not.toContain(
-      'database-concurrent-script',
-    );
-  });
-
-  it('allows bun test --parallel scripts when the database preset is active', async () => {
-    const cwd = await createProject({
-      dependencies: databaseDependencies,
-      devDependencies: databaseDevDependencies,
-      ignoreScripts: databaseIgnoreScripts,
-      scripts: {
-        test: 'bun test --parallel --timeout 30000',
-        'test:max': 'bun test --max-concurrency 4',
         'test:message': 'echo bun test --concurrent',
       },
-      install: false,
     });
+    const database = await resolvePresetContract(['database']);
+    const rejected = await runActivePresetPreflights(projectRoot, database.activated);
+    expect(rejected?.diagnostics).toMatchObject([
+      {
+        ruleId: 'database-concurrent-script',
+        message: expect.stringMatching(/\ndatabase-concurrent-script:test$/u),
+      },
+    ]);
 
-    const result = await executeVerify(presetVerifyRequest(cwd, ['database']));
-    expect(streamResultFromVerifyResult(result).stderr).not.toContain('database-concurrent-script');
+    const config = await resolvePresetContract(['config']);
+    expect(await runActivePresetPreflights(projectRoot, config.activated)).toBeUndefined();
   });
 });

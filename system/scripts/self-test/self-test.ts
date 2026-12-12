@@ -3,16 +3,12 @@
 import { createCli, parseCli, reportCommandError } from '#system/process/command/command.js';
 import type { StreamResult } from '#system/gate/public-verify/verify-streams.js';
 import { formatTestOk } from '#system/gate/run/verify-ok-message.js';
-import {
-  exitCodeAfterWritingResults,
-  writeVerifyStreams,
-} from '#system/gate/public-verify/verify-streams.js';
+import { exitCodeAfterWritingResults } from '#system/gate/public-verify/verify-streams.js';
 import {
   testLocalPresetPackIntegrations,
   testLocalPresetPacks,
 } from '../self-verify/preset-pack-run.js';
 import { runCapturedProcess } from '#system/process/run-command/run-command.js';
-import { runRequired } from '../run-required/run-required.js';
 import { withSourcePackageResolution } from '../source-package-resolution/source-package-resolution.js';
 import { resolveBunTestTimeoutMs } from './bun-test-timeout.js';
 import { isBunTestParallelEnabled, resolveBunTestParallelArgs } from './bun-test-parallel.js';
@@ -21,7 +17,7 @@ import {
   isContainerRuntimeAvailable,
 } from './container-runtime.js';
 
-const ROOT_TEST_PATHS = ['./adapters', './shared', './system'] as const;
+export const ROOT_TEST_PATHS = ['./adapters', './shared', './system'] as const;
 
 export function parseSelfTestArgs(argv: readonly string[]): ParseSelfTestArgsResult {
   const program = createCli('test').option(
@@ -36,12 +32,11 @@ export function parseSelfTestArgs(argv: readonly string[]): ParseSelfTestArgsRes
   };
 }
 
-export const SELF_TEST_USAGE = `Usage: bun run test [--integration]
+const SELF_TEST_USAGE = `Usage: bun run test [--integration]
 
-Build the release package and run repository / pack unit tests, or run pack
-integration tests only.
+Run repository and pack unit tests, or run pack integration tests only.
 
-  (default)       build:release, root Bun suite, pack unit tests
+  (default)       root Bun suite, pack unit tests
   --integration   pack \`test:integration\` scripts (same as local-build preflight)
   -h, --help      Show this help
 
@@ -75,14 +70,6 @@ async function runRootTests(projectRoot: string): Promise<StreamResult> {
 }
 
 async function runUnitSelfTest(projectRoot: string): Promise<number> {
-  const buildStartedAt = performance.now();
-  runRequired('bun', ['run', 'build:release'], projectRoot, true);
-  writeVerifyStreams({
-    exitCode: 0,
-    stdout: formatTestOk('build:release', Math.round(performance.now() - buildStartedAt)),
-    stderr: '',
-  });
-
   if (isBunTestParallelEnabled()) {
     const [repository, packs] = await Promise.all([
       runRootTests(projectRoot),
@@ -104,10 +91,8 @@ async function runIntegrationSelfTest(projectRoot: string): Promise<number> {
 }
 
 export async function runSelfTest(args: SelfTestArgs, projectRoot: string): Promise<number> {
-  if (args.mode === 'integration') {
-    return runIntegrationSelfTest(projectRoot);
-  }
-  return withSourcePackageResolution(async () => await runUnitSelfTest(projectRoot));
+  const run = args.mode === 'integration' ? runIntegrationSelfTest : runUnitSelfTest;
+  return withSourcePackageResolution(async () => run(projectRoot));
 }
 
 if (import.meta.main) {

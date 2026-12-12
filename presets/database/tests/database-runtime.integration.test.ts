@@ -34,7 +34,7 @@ describe('database runtime integration', () => {
     const query = await file(join(fixturesDirectory, 'list-test-durability-settings.sql')).text();
     const settings = await client.unsafe<{ name: string; setting: string }[]>(query);
 
-    expect(settings).toEqual([
+    expect([...settings]).toEqual([
       { name: 'fsync', setting: 'off' },
       { name: 'full_page_writes', setting: 'off' },
       { name: 'max_wal_senders', setting: '0' },

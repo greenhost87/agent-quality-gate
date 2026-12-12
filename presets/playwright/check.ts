@@ -1,9 +1,12 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { checkResultFromDiagnostics, type CheckResult } from 'agent-quality-gate/shared/verify';
-import type { PresetCheckModule } from 'agent-quality-gate/shared/verify';
-import { readProjectPackageJson } from 'agent-quality-gate/shared/verify';
+import {
+  checkResultFromDiagnostics,
+  type CheckResult,
+  type PresetCheckModule,
+  readProjectPackageJson,
+} from 'agent-quality-gate/shared/preset';
 import { parsePresetConfig } from './gate-config.ts';
 
 const PLAYWRIGHT_PACKAGE = '@playwright/test';

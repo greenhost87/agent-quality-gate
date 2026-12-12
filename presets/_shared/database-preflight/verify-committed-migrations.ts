@@ -2,7 +2,7 @@ import { write } from 'bun';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { runCapturedProcess } from 'agent-quality-gate/shared/verify';
+import { runCapturedProcess } from 'agent-quality-gate/shared/preset';
 
 const MIGRATIONS_PATHSPEC = 'migrations';
 export const RESTORED_MIGRATION_DIFF_RELATIVE_PATH = '.aqg/restored-migration.diff';

@@ -1,6 +1,4 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { presetModuleLoader } from './modules/load-preset-module.js';
 import * as v from 'valibot';
 
 import type { CheckHint } from '../gate/run/check-hints.js';
@@ -20,6 +18,8 @@ export const PresetConfigBagSchema = v.record(v.string(), PlainObjectSchema);
 export type PresetConfigBag = v.InferOutput<typeof PresetConfigBagSchema>;
 
 export type PresetGateConfigModule = {
+  boundaryRules?: readonly string[];
+  validatePresetConfig?: (raw: PlainObject) => string | undefined;
   parsePresetConfig: (raw: PlainObject | undefined) => PlainObject | undefined;
   applyConfiguredRules: (rules: Record<string, OxlintRuleSetting>, config: PlainObject) => void;
   applyConfiguredOverrides?: (overrides: PresetOxlintOverride[], config: PlainObject) => void;
@@ -29,24 +29,7 @@ export type PresetGateConfigModule = {
   resolveManagedFileDestination?: (destination: string, config: PlainObject) => string;
 };
 
-export const PRESET_GATE_CONFIG_MODULE_BASENAMES = ['gate-config.js', 'gate-config.ts'] as const;
-
-function gateConfigModulePath(presetRoot: string): string | undefined {
-  for (const basename of PRESET_GATE_CONFIG_MODULE_BASENAMES) {
-    const candidate = join(presetRoot, basename);
-    if (existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return undefined;
-}
-
-function isPresetGateConfigModule(value: unknown): value is PresetGateConfigModule {
-  const moduleResult = v.safeParse(v.looseObject({}), value);
-  if (!moduleResult.success) {
-    return false;
-  }
-  const loaded = moduleResult.output;
+function isPresetGateConfigModule(loaded: object): loaded is PresetGateConfigModule {
   if (!('parsePresetConfig' in loaded) || !('applyConfiguredRules' in loaded)) {
     return false;
   }
@@ -59,6 +42,7 @@ function isPresetGateConfigModule(value: unknown): value is PresetGateConfigModu
     !('resolveManagedFileDestination' in loaded) ||
     typeof loaded.resolveManagedFileDestination === 'function';
   return (
+    (!('validatePresetConfig' in loaded) || typeof loaded.validatePresetConfig === 'function') &&
     typeof loaded.parsePresetConfig === 'function' &&
     typeof loaded.applyConfiguredRules === 'function' &&
     applyOverridesOk &&
@@ -67,27 +51,11 @@ function isPresetGateConfigModule(value: unknown): value is PresetGateConfigModu
   );
 }
 
-async function importPresetGateConfigModule(modulePath: string): Promise<PresetGateConfigModule> {
-  const loaded: unknown = await import(pathToFileURL(modulePath).href);
-  if (!isPresetGateConfigModule(loaded)) {
-    throw new Error(
-      `preset gate-config module ${modulePath} must export parsePresetConfig and applyConfiguredRules`,
-    );
-  }
-  return loaded;
-}
-
-async function loadPresetGateConfigModule(
-  preset: ActivatedPreset,
-): Promise<PresetGateConfigModule | undefined> {
-  const modulePath = gateConfigModulePath(preset.root);
-  if (modulePath === undefined) {
-    return undefined;
-  }
-  return importPresetGateConfigModule(modulePath);
-}
-
-export { loadPresetGateConfigModule };
+export const loadPresetGateConfigModule = presetModuleLoader(
+  'gate-config',
+  isPresetGateConfigModule,
+  'parsePresetConfig and applyConfiguredRules',
+);
 
 export async function collectPresetDiagnosticHints(
   activated: readonly ActivatedPreset[],
@@ -107,7 +75,7 @@ export function toPresetConfigBag(presetConfig: Readonly<Record<string, object>>
   return parsed.success ? parsed.output : {};
 }
 
-async function loadParsedPresetConfig(
+export async function loadParsedPresetConfig(
   preset: ActivatedPreset,
   bag: PresetConfigBag,
 ): Promise<{ gateConfig: PresetGateConfigModule; parsed: PlainObject } | undefined> {
@@ -128,9 +96,14 @@ export async function applyPresetGateConfig(
   activated: readonly ActivatedPreset[],
   presetConfig: Readonly<Record<string, object>>,
   overrides?: PresetOxlintOverride[],
-): Promise<void> {
+): Promise<string | undefined> {
   const bag = toPresetConfigBag(presetConfig);
   for (const preset of activated) {
+    const raw = bag[preset.name];
+    if (!raw) continue;
+    const module = await loadPresetGateConfigModule(preset);
+    const error = module?.validatePresetConfig?.(raw);
+    if (error) return 'Invalid presets.' + preset.name + ' ' + error;
     const configured = await loadParsedPresetConfig(preset, bag);
     if (configured === undefined) {
       continue;
@@ -140,6 +113,7 @@ export async function applyPresetGateConfig(
       configured.gateConfig.applyConfiguredOverrides?.(overrides, configured.parsed);
     }
   }
+  return undefined;
 }
 
 export async function applyPresetManagedFileConfig(

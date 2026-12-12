@@ -1,15 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { fallowDupesCacheDirForProject } from 'agent-quality-gate/shared/verify';
-import type { CheckResult } from 'agent-quality-gate/shared/verify';
-import { failedCheckResult } from 'agent-quality-gate/shared/verify';
 import {
+  type CheckResult,
+  type PresetCheckModule,
+  type PresetVerifyContext,
+  failedCheckResult,
   fallowCacheEnvironment,
+  fallowDupesCacheDirForProject,
+  formatPrefixedViolations,
   listFallowDiscoveredFiles,
-} from 'agent-quality-gate/shared/verify';
-import type { PresetCheckModule, PresetVerifyContext } from 'agent-quality-gate/shared/verify';
-import { formatPrefixedViolations } from 'agent-quality-gate/shared/verify';
+} from 'agent-quality-gate/shared/preset';
 import {
   parsePresetConfig,
   type LayoutGateConfig,
@@ -47,7 +48,6 @@ async function listLayoutFiles(
     listIgnorePatterns,
     environment: fallowCacheEnvironment(context.projectRoot, dupesCacheDir),
     failurePrefix: 'verify: ',
-    cacheDir: dupesCacheDir,
   });
   cache.set(key, pending);
   return pending;
@@ -125,7 +125,7 @@ async function testColocationBoundaryChecks(
     return [
       failedCheckResult(
         1,
-        'verify: presetConfig.layout.testColocation.policy must be aqg-repository or application',
+        'verify: invalid presets.layout.testColocation: expected policy aqg-repository or application; only application accepts directory and allowedTestFiles as exact project-relative paths',
       ),
     ];
   }
@@ -142,7 +142,7 @@ async function testColocationBoundaryChecks(
   }
   const violations = findTestColocationViolationsFromRelativePaths(
     listResult.files,
-    layout.testColocation.policy,
+    layout.testColocation,
   );
   const formatted = formatPrefixedViolations(
     'layout/test-colocation',

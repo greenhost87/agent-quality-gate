@@ -31,6 +31,7 @@ type OxlintSettledValue = {
 };
 
 type SettledParallelVerifyInput = {
+  auditCycles?: CheckResult;
   oxlintSettled: SettledStage<OxlintSettledValue>;
   boundariesSettled: SettledStage<{ result: CheckResult; ms: number }>;
   presetsSettled: SettledStage<{ result: CheckResult; ms: number }>;
@@ -58,6 +59,7 @@ export function selectSettledParallelVerifyOutcome(
     defaultOxlintPhase,
   } = input;
 
+  if (input.auditCycles) return collectAudit(input, input.auditCycles);
   if (oxlintSettled.status === 'rejected') {
     rethrowSettledRejection(oxlintSettled.reason);
   }
@@ -132,4 +134,22 @@ export function selectSettledParallelVerifyOutcome(
     ),
     timings: lintTimings,
   };
+}
+
+function collectAudit(
+  input: SettledParallelVerifyInput,
+  cycles: CheckResult,
+): ExecuteVerifyOutcome {
+  const checks = [cycles];
+  for (const stage of [
+    input.oxlintSettled,
+    input.boundariesSettled,
+    input.presetsSettled,
+    input.hygieneSettled,
+    input.complexitySettled,
+  ]) {
+    if (stage.status === 'rejected') rethrowSettledRejection(stage.reason);
+    if (stage.value.result) checks.push(stage.value.result);
+  }
+  return { result: mergeCheckResults(...checks), timings: input.lintTimings };
 }

@@ -1,5 +1,4 @@
 import { fallowConfigPathForProject } from '#system/config/project-artifacts.js';
-import { packagedFallowConfigPath } from '#system/config/packaged-assets/packaged-assets.js';
 import {
   TYPE_AWARE_OXLINT_TIMEOUT_HINT,
   TYPE_AWARE_OXLINT_TIMEOUT_MS,
@@ -9,7 +8,8 @@ import { fallowToolRun } from './fallow/tool-run.js';
 import {
   checkResultFromOxlintToolRun,
   oxlintToolRun,
-  writeFallowConfigWithEntries,
+  writeFallowConfig,
+  type FallowConfigInputs,
 } from './verify-tool-run.js';
 import type { EphemeralProjectConfigPaths } from './ephemeral-project-configs.js';
 import type { ToolRunner, VerifyRequest } from './execute-verify.js';
@@ -19,13 +19,18 @@ export async function runRequestedAutoFixes(
   run: ToolRunner,
   projectRoot: string,
   ephemeral: EphemeralProjectConfigPaths,
-  oxlintConfigPath: string,
   typeAware: boolean,
-  ignorePatterns: readonly string[],
   combinedCacheDir: string,
+  fallowInputs: FallowConfigInputs,
+  oxlintTargets?: readonly string[],
 ): Promise<CheckResult | undefined> {
-  if (request.autoFix?.oxlint === true) {
-    const fix = oxlintToolRun(oxlintConfigPath, ignorePatterns, true);
+  if (ephemeral.oxlintConfigPath !== undefined) {
+    const fix = oxlintToolRun(
+      ephemeral.oxlintConfigPath,
+      fallowInputs.ignorePatterns,
+      true,
+      oxlintTargets,
+    );
     const fixed = checkResultFromOxlintToolRun(
       await run({
         name: 'oxlint',
@@ -45,22 +50,7 @@ export async function runRequestedAutoFixes(
     // Fallow fix may edit its config; use a disposable copy, never the persistent verify config.
     const fixConfigPath = fallowConfigPathForProject(projectRoot);
     ephemeral.fallowConfigPaths.push(fixConfigPath);
-    await writeFallowConfigWithEntries(
-      packagedFallowConfigPath(),
-      projectRoot,
-      request.entries,
-      ignorePatterns,
-      request.fallowIgnoreDependencies ?? [],
-      undefined,
-      fixConfigPath,
-      {
-        intrinsicInteractions: request.intrinsicInteractions,
-        lifecycleCallbacks: request.lifecycleCallbacks,
-        actionCompatibility: request.actionCompatibility,
-      },
-      {},
-      combinedCacheDir,
-    );
+    await writeFallowConfig(fixConfigPath, fallowInputs, true);
     const fixed = await run(
       fallowToolRun(
         projectRoot,
@@ -74,6 +64,7 @@ export async function runRequestedAutoFixes(
       return failedCheckResult(
         fixed.exitCode,
         `verify: fallow fix failed: ${fixed.stderr.trim() || fixed.stdout.trim() || `exit code ${String(fixed.exitCode)}`}`,
+        { stdout: fixed.stdout, stderr: fixed.stderr },
       );
     }
   }

@@ -9,17 +9,19 @@ import type {
   SqliteTestState,
 } from './sqlite-flags.ts';
 
+import { DEFAULT_DATABASE_DIRECTORY, DEFAULT_TEST_DATABASE_PATH } from '../sqlite-paths.ts';
+
 const daoImportPattern = /\.dao(?:\.[^/]+)*(?:\.[cm]?[jt]s)?$/u;
 const daoPlacementSuffixPattern = /^[^/]+\/[^/]+\.dao(?:\.[^/]+)*\.[cm]?[jt]s$/u;
-const DatabaseDirectoryOptionsSchema = v.object({
-  databaseDirectory: v.optional(v.string(), 'system/database'),
+const SqlitePathOptionsSchema = v.object({
+  databaseDirectory: v.optional(v.string(), DEFAULT_DATABASE_DIRECTORY),
+  testDatabasePath: v.optional(v.string(), DEFAULT_TEST_DATABASE_PATH),
 });
 const canonicalTestDatabaseImportPattern = /(?:^|\/)testDatabase(?:\.[cm]?[jt]s)?$/u;
 const testDatabaseHelperImportPattern =
   /(?:^|\/)(?:testDatabase|test-database|test_database)(?:\.[cm]?[jt]s)?$/u;
-export const testDatabaseSetupPath = 'tests/setup/testDatabase.ts';
-export const testFilePattern = /^tests\//u;
-export const unitTestFilePattern = /^tests\/unit\//u;
+export const testFilePattern = /(?:^|\/)tests\//u;
+export const unitTestFilePattern = /(?:^|\/)tests\/unit\//u;
 const ddlPattern =
   /^\s*(?:CREATE(?:\s+OR\s+REPLACE)?(?:\s+TEMP(?:ORARY)?)?(?:\s+UNIQUE)?\s+(?:TABLE|INDEX|VIEW|TRIGGER|VIRTUAL\s+TABLE)|ALTER\s+TABLE|DROP\s+(?:TABLE|INDEX|VIEW|TRIGGER))\b/iu;
 const bunTestApiNames = new Set(['describe', 'it', 'test']);
@@ -42,9 +44,11 @@ export function projectPath(context: Context): string {
   return relativePath;
 }
 
-export function configuredDatabaseDirectory(context: Context): string {
-  return v.parse(DatabaseDirectoryOptionsSchema, context.options[0] ?? {}).databaseDirectory;
+export function configuredSqlitePaths(context: Context): SqlitePathOptions {
+  return v.parse(SqlitePathOptionsSchema, context.options[0] ?? {});
 }
+
+type SqlitePathOptions = v.InferOutput<typeof SqlitePathOptionsSchema>;
 
 export function hasValidDaoPlacement(relativePath: string, databaseDirectory: string): boolean {
   const prefix = `${databaseDirectory}/`;
@@ -79,12 +83,10 @@ function importsDatabaseModule(
   if (resolved === null) {
     return false;
   }
-  const modulePath = `${databaseDirectory}/${moduleName}`;
+  const withoutExtension = resolved.replace(/\.[cm]?[jt]sx?$/u, '');
   return (
-    resolved === modulePath ||
-    ['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'].some(
-      (extension) => resolved === `${modulePath}${extension}`,
-    )
+    withoutExtension === `${databaseDirectory}/${moduleName}` ||
+    (source.startsWith('@/') && withoutExtension === `${DEFAULT_DATABASE_DIRECTORY}/${moduleName}`)
   );
 }
 
@@ -166,7 +168,8 @@ export function inspectImport(
   if (
     importsDatabaseModule(relativePath, source, databaseDirectory, 'connection') &&
     flags.isSystemFile &&
-    !flags.isDatabaseInfrastructure
+    !flags.isDatabaseInfrastructure &&
+    !flags.isTestDatabaseSetup
   ) {
     context.report({ node: node.source, messageId: 'connection' });
   }
@@ -197,6 +200,7 @@ function inspectManagedTestDatabaseImport(
   source: string,
   flags: SqliteTestFileFlags,
   state: SqliteTestState,
+  testDatabasePath: string,
 ): void {
   if (!testDatabaseHelperImportPattern.test(source)) {
     return;
@@ -208,7 +212,7 @@ function inspectManagedTestDatabaseImport(
   );
   const isCanonical = canonicalTestDatabaseImportPattern.test(source);
   if (hasDisallowedImport || !isCanonical) {
-    context.report({ node: node.source, messageId: 'testImport' });
+    context.report({ node: node.source, messageId: 'testImport', data: { testDatabasePath } });
   }
   if (
     !isTypeOnlyImport(node) &&
@@ -220,7 +224,7 @@ function inspectManagedTestDatabaseImport(
     state.usesManagedHook = true;
   }
   if (flags.isUnitTest) {
-    context.report({ node: node.source, messageId: 'unitImport' });
+    context.report({ node: node.source, messageId: 'unitImport', data: { testDatabasePath } });
   }
 }
 
@@ -243,7 +247,7 @@ function inspectTestInfrastructureImport(
   source: string,
   flags: SqliteTestFileFlags,
   relativePath: string,
-  databaseDirectory: string,
+  { databaseDirectory, testDatabasePath }: SqlitePathOptions,
 ): void {
   if (flags.isManagedSetup) {
     return;
@@ -253,7 +257,7 @@ function inspectTestInfrastructureImport(
     (importsDatabaseModule(relativePath, source, databaseDirectory, 'connection') &&
       importsPrivateConnectionControl(node))
   ) {
-    context.report({ node: node.source, messageId: 'infrastructure' });
+    context.report({ node: node.source, messageId: 'infrastructure', data: { testDatabasePath } });
   }
 }
 
@@ -262,7 +266,7 @@ type TestImportInspection = {
   state: SqliteTestState;
   bindings: SqliteTestBindings;
   relativePath: string;
-  databaseDirectory: string;
+  paths: SqlitePathOptions;
 };
 
 export function inspectTestImport(
@@ -270,14 +274,14 @@ export function inspectTestImport(
   node: ESTree.ImportDeclaration,
   input: TestImportInspection,
 ): void {
-  const { flags, state, bindings, relativePath, databaseDirectory } = input;
+  const { flags, state, bindings, relativePath, paths } = input;
   const { source, runtimeSource } = importSources(node);
   if (source === null) return;
   if (runtimeSource === 'bun:test') {
     recordBunTestBindings(node, bindings);
   }
-  inspectManagedTestDatabaseImport(context, node, source, flags, state);
-  inspectTestInfrastructureImport(context, node, source, flags, relativePath, databaseDirectory);
+  inspectManagedTestDatabaseImport(context, node, source, flags, state, paths.testDatabasePath);
+  inspectTestInfrastructureImport(context, node, source, flags, relativePath, paths);
 }
 
 function isBunTestApiReference(node: ESTree.Node, bindings: SqliteTestBindings): boolean {

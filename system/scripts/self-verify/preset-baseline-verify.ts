@@ -39,6 +39,7 @@ const PRESET_PACKAGE_ENTRIES = [
   'gate-config.ts',
   '*.ts',
   'payload/**/*.ts',
+  'examples/**/*.ts',
   'oxlint/**/*.{ts,mjs}',
 ] as const;
 
@@ -76,6 +77,20 @@ export async function localPresetPackageVerifyRequest(
   return {
     projectRoot: packageRoot,
     entries: [...PRESET_PACKAGE_ENTRIES],
+    lintOverrides: [
+      {
+        files: ['check.ts', 'gate-config.ts', 'tests/setup/testDatabase.ts'],
+        rules: {
+          'eslint-js/no-restricted-syntax': [
+            'error',
+            {
+              selector: 'ExportNamedDeclaration[source], ExportAllDeclaration[source]',
+              message: 'Do not re-export from another module.',
+            },
+          ],
+        },
+      },
+    ],
     ignorePatterns: [...PRESET_PACKAGE_IGNORE_PATTERNS],
     fallowIgnoreDependencies: [...PRESET_PACKAGE_FALLOW_IGNORE_DEPENDENCIES],
     presets: packageVerifyPresets(presetName),

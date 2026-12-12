@@ -16,6 +16,24 @@ describe('no-inline-multiline-test-data reports', () => {
     expect(reports.every((report) => report.messageId === 'inlineData')).toBe(true);
   });
 
+  it('applies test directory overrides when the options change', () => {
+    const file = {
+      cwd: '/bench',
+      filename: '/bench/checks/sample.ts',
+      code: readRuleFixture(import.meta.dir, 'static-concat.txt'),
+    };
+    const result = replayCreateOnceRule({
+      ruleId: noInlineMultilineTestDataBench.ruleId,
+      rule: noInlineMultilineTestDataBench.rule,
+      cases: [
+        { ...file, name: 'configured', options: [{ testDirectories: ['checks'] }] },
+        { ...file, name: 'other', options: [{ testDirectories: ['specs'] }] },
+      ],
+    });
+    expect(result.cases[0]?.reports.map((report) => report.messageId)).toEqual(['inlineData']);
+    expect(result.cases[1]?.reports).toEqual([]);
+  });
+
   it('reports the outer static concatenation once', () => {
     const result = replayCreateOnceRule({
       ruleId: noInlineMultilineTestDataBench.ruleId,

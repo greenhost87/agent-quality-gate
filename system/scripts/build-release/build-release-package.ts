@@ -24,17 +24,20 @@ const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const ARTIFACTS_DIR = join(REPO_ROOT, 'artifacts');
 
 const SHARED_ENTRIES = [
+  ['shared/preset', 'shared/preset', 'shared-preset'],
   ['shared/verify', 'shared/verify', 'shared-verify'],
   ['shared/oxlint', 'shared/oxlint', 'shared-oxlint'],
   ['testing/oxlint', 'shared/tests/oxlint', 'testing-oxlint'],
 ] as const;
 
+export function releasePathPrefixesOption(): Option {
+  return new Option('--path-prefixes <mode>', 'Shorten paths in direct model responses only')
+    .choices(['on', 'off'])
+    .default('off');
+}
+
 export function parseReleaseBuildArgs(argv: readonly string[]): boolean | 'help' {
-  const program = createCli('build:release').addOption(
-    new Option('--path-prefixes <mode>', 'Shorten paths in direct model responses only')
-      .choices(['on', 'off'])
-      .default('off'),
-  );
+  const program = createCli('build:release').addOption(releasePathPrefixesOption());
   if (parseCli(program, argv) === 'help') {
     process.stdout.write(program.helpInformation());
     return 'help';
@@ -42,9 +45,9 @@ export function parseReleaseBuildArgs(argv: readonly string[]): boolean | 'help'
   return program.opts<{ pathPrefixes: string }>().pathPrefixes === 'on';
 }
 
-let pathPrefixBuildArgs: readonly string[] = [];
+let releaseDefines: readonly string[] = [];
 
-function buildEsmBundle(entry: string, output: string, external: string): void {
+function buildEsmBundle(entry: string, output: string, ...external: string[]): void {
   runRequired(
     'bun',
     [
@@ -53,9 +56,9 @@ function buildEsmBundle(entry: string, output: string, external: string): void {
       'bun',
       '--format',
       'esm',
-      ...pathPrefixBuildArgs,
-      '--external',
-      external,
+      '--minify',
+      ...releaseDefines,
+      ...external.flatMap((name) => ['--external', name]),
       entry,
       '--outfile',
       output,
@@ -73,16 +76,13 @@ function buildVerifyEntry(output: string): void {
   buildEsmBundle(
     './system/gate/run/execute-verify.ts',
     output,
-    'fallow,oxlint,oxlint-plugin-eslint,oxlint-tsgolint,@oxlint/plugins',
+    'oxlint-plugin-eslint',
+    '@oxlint/plugins',
   );
 }
 
 function buildLibraryEntry(entry: string, output: string): void {
-  buildEsmBundle(
-    entry,
-    output,
-    'fallow,oxlint,oxlint-plugin-eslint,oxlint-tsgolint,@oxlint/plugins,oxc-parser',
-  );
+  buildEsmBundle(entry, output, 'oxlint-plugin-eslint', '@oxlint/plugins', 'oxc-parser');
 }
 
 function emitSharedDeclarations(output: string): void {
@@ -125,7 +125,8 @@ function buildCursorEntrypoint(entry: string, output: string): void {
       'bun',
       '--format',
       'esm',
-      ...pathPrefixBuildArgs,
+      '--minify',
+      ...releaseDefines,
       entry,
       '--outfile',
       output,
@@ -144,6 +145,7 @@ function buildInstallCli(output: string): void {
       'bun',
       '--format',
       'esm',
+      '--minify',
       './system/scripts/install-local/install-local.ts',
       '--outfile',
       output,
@@ -197,13 +199,9 @@ async function writeReleasePackageJson(releasePackageDir: string): Promise<void>
     peerDependenciesMeta: packageJson.peerDependenciesMeta,
     dependencies: {
       '@oxlint/plugins': packageJson.dependencies['@oxlint/plugins'],
-      fallow: packageJson.dependencies.fallow,
       'oxc-parser': packageJson.dependencies['oxc-parser'],
-      oxlint: packageJson.dependencies.oxlint,
       'oxlint-plugin-eslint': packageJson.dependencies['oxlint-plugin-eslint'],
-      'oxlint-tsgolint': packageJson.dependencies['oxlint-tsgolint'],
       mitata: packageJson.dependencies.mitata,
-      typescript: packageJson.dependencies.typescript,
       valibot: packageJson.dependencies.valibot,
     },
     files: ['dist', 'docs', 'README.md', 'LICENSE'],
@@ -273,7 +271,12 @@ async function packageAssetsOxlintConfig(
 async function main(): Promise<void> {
   const pathPrefixes = parseReleaseBuildArgs(process.argv.slice(2));
   if (pathPrefixes === 'help') return;
-  pathPrefixBuildArgs = ['--define', `AQG_PATH_PREFIXES=${String(pathPrefixes)}`];
+  releaseDefines = [
+    '--define',
+    'AQG_MANAGED_TOOLS=true',
+    '--define',
+    `AQG_PATH_PREFIXES=${String(pathPrefixes)}`,
+  ];
   const releasePackageDir = await mkdtemp(join(tmpdir(), 'agent-quality-gate-release-'));
   const releaseDistDir = join(releasePackageDir, 'dist');
   const releaseDistExtensionsDir = join(releaseDistDir, 'extensions');
@@ -343,6 +346,10 @@ async function main(): Promise<void> {
     );
     buildInstallCli(join(releaseDistDir, 'install-cli.js'));
     await copyPresetAssets(releaseDistDir);
+    await cp(
+      join(REPO_ROOT, 'system/distribution/test-quality/preload.mjs'),
+      join(releaseDistDir, 'test-quality-preload.mjs'),
+    );
     await cp(join(REPO_ROOT, 'README.md'), join(releasePackageDir, 'README.md'));
     await cp(join(REPO_ROOT, 'docs'), join(releasePackageDir, 'docs'), { recursive: true });
     await cp(join(REPO_ROOT, 'LICENSE'), join(releasePackageDir, 'LICENSE'));

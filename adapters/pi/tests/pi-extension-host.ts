@@ -1,19 +1,8 @@
-import { join } from 'node:path';
 import { expect } from 'bun:test';
-import { writeTextFile } from '#system/process/files/files.js';
 import { VERIFY_TOOL_NAME } from '#adapters/hooks/verify-tool-name.js';
-
-import { projectConfig, writeYamlConfig } from '#system/tests/support/config-fixtures.js';
-import { readFixture } from '#system/tests/support/fixture-files.js';
-import {
-  findProjectForCwd,
-  readGlobalQualityGateConfig,
-} from '#system/config/global-config/global-config.js';
-import { writeNodeNextProjectScaffold } from '#system/tests/support/project-files.js';
-import {
-  makeTrackedTempDirectory,
-  takeTrackedTempDirectories,
-} from '#system/tests/support/tracked-temp-directories.js';
+import { agentQualityGateHome } from '#system/config/agent-quality-gate-home.js';
+import type { AdapterGateOptions } from '#adapters/hooks/adapter-gate.js';
+import { failedGate } from '#system/tests/support/stop-hook-test-fixtures.js';
 import { registerQualityGate } from '../register-quality-gate.js';
 
 import type {
@@ -24,51 +13,9 @@ import type {
 } from '../extension-api.types.js';
 import type { SessionBranchEntry } from '../session-ask-user.js';
 
-const tempDirectories: string[] = [];
-const FIXTURES_ROOT = join(import.meta.dir, '.quality-fixtures', 'extension');
-
-export async function makePiTempDirectory(prefix: string): Promise<string> {
-  return await makeTrackedTempDirectory(tempDirectories, prefix);
-}
-
-export function takePiTempDirectories(): string[] {
-  return takeTrackedTempDirectories(tempDirectories);
-}
-
-export async function createPiProject(
-  fixtureCase: 'clean-function' | 'debugger-with-export',
-): Promise<string> {
-  const source = await readFixture(FIXTURES_ROOT, fixtureCase, 'src/index.ts');
-  const cwd = await makePiTempDirectory('quality-gate-pi-project-');
-  await writeNodeNextProjectScaffold(cwd, 'pi-fixture');
-  await writeTextFile(join(cwd, 'src', 'index.ts'), source);
-  return cwd;
-}
-
-export async function requireAllowlistedProject(cwd: string, configPath: string) {
-  const project = findProjectForCwd(cwd, (await readGlobalQualityGateConfig(configPath)).projects);
-  if (project === undefined) {
-    throw new Error('expected allowlisted project');
-  }
-  return project;
-}
-
-export async function setupAllowlistedProject(
-  fixtureCase: 'clean-function' | 'debugger-with-export',
-  prefix: string,
-) {
-  const cwd = await createPiProject(fixtureCase);
-  const configPath = await writeYamlConfig(await makePiTempDirectory(prefix), projectConfig(cwd));
-  const project = await requireAllowlistedProject(cwd, configPath);
-  return { cwd, configPath, project };
-}
-
-export function registerPiHost(
-  configPath: string,
-  hostOptions: { branch?: readonly SessionBranchEntry[] } = {},
-) {
-  const host = createPiExtensionHost(hostOptions);
-  registerQualityGate(host.pi, { configPath });
+export function registerPiHost(options: AdapterGateOptions = {}) {
+  const host = createPiExtensionHost();
+  registerQualityGate(host.pi, { runGate: failedGate, ...options });
   return host;
 }
 
@@ -88,30 +35,14 @@ export async function emitPiAgentEnd(
   return host.followUps.join('\n');
 }
 
-export async function setupUnconfiguredPiHost(prefix: string, root: string) {
-  const configPath = await writeYamlConfig(await makePiTempDirectory(prefix), projectConfig(root));
-  return registerPiHost(configPath);
-}
-
-export async function setupPiWorkspace(
-  prefix: string,
-  fixtureCase: 'clean-function' | 'debugger-with-export' = 'debugger-with-export',
-  hostOptions: { branch?: readonly SessionBranchEntry[] } = {},
-): Promise<{
-  cwd: string;
-  configPath: string;
-  host: ReturnType<typeof createPiExtensionHost>;
-}> {
-  const cwd = await createPiProject(fixtureCase);
-  const configPath = await writeYamlConfig(await makePiTempDirectory(prefix), projectConfig(cwd));
-  const host = registerPiHost(configPath, hostOptions);
+export async function setupPiWorkspace(options: AdapterGateOptions = {}) {
+  const cwd = agentQualityGateHome();
+  const host = registerPiHost(options);
   await host.emitSessionStart(cwd);
-  return { cwd, configPath, host };
+  return { cwd, host };
 }
 
-export function createPiExtensionHost(
-  hostOptions: { branch?: readonly SessionBranchEntry[] } = {},
-) {
+function createPiExtensionHost() {
   const subscribed: string[] = [];
   const registeredTools: Array<{
     name: string;
@@ -124,7 +55,7 @@ export function createPiExtensionHost(
   const sessionStarts: Array<(cwd: string, reason: 'startup' | 'reload') => Promise<void>> = [];
   const agentEnds: Array<(cwd: string, event: AgentEndEvent) => Promise<void>> = [];
   let activeTools = ['read', 'bash'];
-  let branch: readonly SessionBranchEntry[] = hostOptions.branch ?? [];
+  let branch: readonly SessionBranchEntry[] = [];
 
   function contextFor(cwd: string): QualityGateExtensionContext {
     return {

@@ -1,6 +1,6 @@
 import { definePlugin, defineRule, eslintCompatPlugin, type ESTree } from '@oxlint/plugins';
 import {
-  configuredDatabaseDirectory,
+  configuredSqlitePaths,
   exportedNames,
   hasValidDaoPlacement,
   inspectImport,
@@ -9,7 +9,6 @@ import {
   isDdlLiteral,
   projectPath,
   publicTestDatabaseExportName,
-  testDatabaseSetupPath,
   testFilePattern,
   unitTestFilePattern,
 } from './database-sqlite-rule-helpers.ts';
@@ -24,6 +23,7 @@ import {
   isSqliteSqlCall,
   reportSqliteDdl,
 } from './sqlite-boundaries-helpers.ts';
+import { DEFAULT_DATABASE_DIRECTORY, DEFAULT_TEST_DATABASE_PATH } from '../sqlite-paths.ts';
 
 const boundaries = defineRule({
   meta: {
@@ -31,7 +31,7 @@ const boundaries = defineRule({
     schema: [
       {
         type: 'object',
-        properties: { databaseDirectory: { type: 'string' } },
+        properties: { databaseDirectory: { type: 'string' }, testDatabasePath: { type: 'string' } },
         additionalProperties: false,
       },
     ],
@@ -39,7 +39,7 @@ const boundaries = defineRule({
       connection:
         'Compose the SQLite connection outside system modules; inject Database into services instead of importing system/database/connection.',
       daoImport: 'DAO implementation modules must not import other DAO implementation modules.',
-      ddl: 'Schema DDL is allowed only in migrations/, system/database/migrate.ts, or tests/setup/testDatabase.ts.',
+      ddl: 'Schema DDL is allowed only in migrations/, {{migrationPath}}, or {{testDatabasePath}}.',
       driver:
         'Import the bun:sqlite runtime only from managed database infrastructure; type-only imports are allowed for dependency injection.',
       placement:
@@ -49,7 +49,11 @@ const boundaries = defineRule({
   },
   createOnce(context) {
     let relativePath = '';
-    let databaseDirectory = 'system/database';
+    let databaseDirectory = DEFAULT_DATABASE_DIRECTORY;
+    let ddlPaths = {
+      migrationPath: `${DEFAULT_DATABASE_DIRECTORY}/migrate.ts`,
+      testDatabasePath: DEFAULT_TEST_DATABASE_PATH,
+    };
     let flags: SqliteFileFlags = {
       isDatabaseInfrastructure: false,
       isDaoFile: false,
@@ -61,8 +65,13 @@ const boundaries = defineRule({
     return {
       before() {
         relativePath = projectPath(context);
-        databaseDirectory = configuredDatabaseDirectory(context);
-        flags = buildSqliteFileFlags(relativePath, databaseDirectory);
+        const paths = configuredSqlitePaths(context);
+        databaseDirectory = paths.databaseDirectory;
+        ddlPaths = {
+          migrationPath: `${databaseDirectory}/migrate.ts`,
+          testDatabasePath: paths.testDatabasePath,
+        };
+        flags = buildSqliteFileFlags(relativePath, databaseDirectory, paths.testDatabasePath);
         return undefined;
       },
       Program(node) {
@@ -84,10 +93,10 @@ const boundaries = defineRule({
         }
       },
       Literal(node) {
-        reportSqliteDdl(context, node, flags, isDdlLiteral);
+        reportSqliteDdl(context, node, flags, isDdlLiteral, ddlPaths);
       },
       TemplateElement(node) {
-        reportSqliteDdl(context, node, flags, isDdlLiteral);
+        reportSqliteDdl(context, node, flags, isDdlLiteral, ddlPaths);
       },
     };
   },
@@ -100,16 +109,16 @@ const testBoundaries = defineRule({
       {
         type: 'object',
         additionalProperties: false,
-        properties: { databaseDirectory: { type: 'string' } },
+        properties: { databaseDirectory: { type: 'string' }, testDatabasePath: { type: 'string' } },
       },
     ],
     messages: {
       concurrent: 'Concurrent Bun tests are not allowed in files that use useIsolatedTestDatabase.',
       infrastructure:
-        'SQLite migration and test connection infrastructure is available only from tests/setup/testDatabase.ts.',
+        'SQLite migration and test connection infrastructure is available only from {{testDatabasePath}}.',
       testExport: 'testDatabase.ts may export only useIsolatedTestDatabase.',
-      testImport: 'Import only useIsolatedTestDatabase from tests/setup/testDatabase.ts.',
-      unitImport: 'Unit tests must not import tests/setup/testDatabase.ts.',
+      testImport: 'Import only useIsolatedTestDatabase from {{testDatabasePath}}.',
+      unitImport: 'Unit tests must not import {{testDatabasePath}}.',
     },
   },
   createOnce(context) {
@@ -119,7 +128,10 @@ const testBoundaries = defineRule({
       isUnitTest: false,
     };
     let relativePath = '';
-    let databaseDirectory = 'system/database';
+    let paths = {
+      databaseDirectory: DEFAULT_DATABASE_DIRECTORY,
+      testDatabasePath: DEFAULT_TEST_DATABASE_PATH,
+    };
     let state: SqliteTestState = { usesManagedHook: false };
     let bindings: SqliteTestBindings = { apis: new Set(), namespaces: new Set() };
     const concurrentCandidates: ESTree.MemberExpression[] = [];
@@ -127,9 +139,9 @@ const testBoundaries = defineRule({
     return {
       before() {
         relativePath = projectPath(context);
-        databaseDirectory = configuredDatabaseDirectory(context);
+        paths = configuredSqlitePaths(context);
         flags = {
-          isManagedSetup: relativePath === testDatabaseSetupPath,
+          isManagedSetup: relativePath === paths.testDatabasePath,
           isTestFile: testFilePattern.test(relativePath),
           isUnitTest: unitTestFilePattern.test(relativePath),
         };
@@ -147,7 +159,7 @@ const testBoundaries = defineRule({
           state,
           bindings,
           relativePath,
-          databaseDirectory,
+          paths,
         });
       },
       ExportAllDeclaration(node) {

@@ -1,8 +1,9 @@
+import * as v from 'valibot';
 import { realpathSync } from 'node:fs';
 import { createRequire, isBuiltin } from 'node:module';
 import type { Context, ESTree, Scope, Variable } from '@oxlint/plugins';
 
-import { unwrapExpression } from 'agent-quality-gate/shared/oxlint';
+import { astParentOf, unwrapExpression } from 'agent-quality-gate/shared/oxlint';
 
 export type TestImportOrigin = {
   source: string;
@@ -38,6 +39,29 @@ function variableAt(context: Context, node: ESTree.Node): Variable | undefined {
   return undefined;
 }
 
+const VitestOptions = v.object({ vitest: v.literal(true) });
+
+export function mayCallTestMock(context: Context): boolean {
+  if (v.is(VitestOptions, context.options[0])) return true;
+  // Even aliases and namespace calls must name a supported API somewhere.
+  // Keep the AST path for escaped identifiers and string properties.
+  const source = context.sourceCode.text;
+  if (!/\b(?:mock|spyOn|doMock)\b|\\/u.test(source)) return false;
+  return context.sourceCode.ast.body.some((statement) => {
+    if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') return false;
+    const source = statement.source.value;
+    if (source !== 'bun:test' && source !== 'vitest') return false;
+    return statement.specifiers.some((specifier) => {
+      if (specifier.type === 'ImportNamespaceSpecifier') return true;
+      if (specifier.type !== 'ImportSpecifier' || specifier.importKind === 'type') return false;
+      // String-named imports can contain a dotted member path.
+      if (specifier.imported.type !== 'Identifier') return true;
+      const name = specifier.imported.name;
+      return source === 'vitest' ? name === 'vi' : name === 'mock' || name === 'spyOn';
+    });
+  });
+}
+
 function collectImportDeclaration(
   context: Context,
   statement: ESTree.ImportDeclaration,
@@ -59,7 +83,7 @@ function collectImportDeclaration(
   }
 }
 
-export function collectTestImports(context: Context): Map<Variable, TestImportOrigin> {
+function collectTestImports(context: Context): Map<Variable, TestImportOrigin> {
   const imports = new Map<Variable, TestImportOrigin>();
   for (const statement of context.sourceCode.ast.body) {
     if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') {
@@ -71,8 +95,9 @@ export function collectTestImports(context: Context): Map<Variable, TestImportOr
 }
 
 export type TestOriginResolver = {
+  immutableAliasesOnly?: boolean;
   context: Context;
-  imports: ReadonlyMap<Variable, TestImportOrigin>;
+  imports?: ReadonlyMap<Variable, TestImportOrigin>;
 };
 
 function destructuredMember(node: ESTree.VariableDeclarator, name: string): string[] {
@@ -99,6 +124,10 @@ function localVariableOrigin(
   for (const definition of variable.defs) {
     const declaration = definition.node;
     if (declaration.type !== 'VariableDeclarator' || declaration.init === null) continue;
+    if (resolver.immutableAliasesOnly) {
+      const parent = astParentOf(declaration);
+      if (parent?.type !== 'VariableDeclaration' || parent.kind !== 'const') return undefined;
+    }
     const origin = testImportOrigin(resolver, declaration.init, seen);
     if (origin !== undefined) {
       return {
@@ -133,10 +162,18 @@ export function testImportOrigin(
     return undefined;
   }
   const variable = variableAt(resolver.context, node);
+  if (
+    node.name === 'vi' &&
+    !variable?.defs.length &&
+    v.is(VitestOptions, resolver.context.options[0])
+  ) {
+    return { source: 'vitest', members: ['vi'], constructed: false };
+  }
   if (variable === undefined || seen.has(variable)) {
     return undefined;
   }
   seen.add(variable);
+  resolver.imports ??= collectTestImports(resolver.context);
   const imported = resolver.imports.get(variable);
   if (imported !== undefined) {
     return imported;

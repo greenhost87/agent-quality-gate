@@ -1,4 +1,4 @@
-import type { CheckResult, PresetCheckModule } from 'agent-quality-gate/shared/verify';
+import type { CheckResult, PresetCheckModule } from 'agent-quality-gate/shared/preset';
 import { committedMigrationsPreflight } from 'agent-quality-gate/internal/presets/_shared/database-preflight/committed-migrations-preflight.ts';
 import { databaseConcurrencyPreflight } from 'agent-quality-gate/internal/presets/_shared/database-preflight/database-concurrency-preflight.ts';
 
