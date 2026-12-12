@@ -92,17 +92,19 @@ export function createAgentQualityGateMcpServer(
   return mcp;
 }
 
-async function main(): Promise<void> {
+export async function runStdioServer(): Promise<void> {
   const mcp = createAgentQualityGateMcpServer();
   const transport = new StdioServerTransport();
   await mcp.connect(transport);
 }
 
-try {
-  await main();
-} catch (error) {
-  reportCommandError('agent-quality-gate mcp', error instanceof Error ? error : String(error));
-  process.exitCode = 1;
+if (import.meta.main) {
+  try {
+    await runStdioServer();
+  } catch (error) {
+    reportCommandError('agent-quality-gate mcp', error instanceof Error ? error : String(error));
+    process.exitCode = 1;
+  }
 }
 
 export type AgentQualityGateMcpServerOptions = {

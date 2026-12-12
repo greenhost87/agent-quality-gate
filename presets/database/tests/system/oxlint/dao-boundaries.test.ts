@@ -1,26 +1,28 @@
+import { resolve } from 'node:path';
+import { lintFixtureFiles } from 'agent-quality-gate/testing/oxlint';
 import { expect, test } from 'bun:test';
-import { runOxlintFixture } from './run-oxlint.ts';
+import { runRule } from './run-rule.ts';
 
 const rule = 'database/dao-boundaries';
 
 async function expectRejected(fixture: string, entry: string, message: string) {
-  const result = await runOxlintFixture(`dao-boundaries/invalid/${fixture}`, entry, rule);
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(message);
+  const result = await runRule(`dao-boundaries/invalid/${fixture}`, entry, rule);
+  expect(result).toContain(message);
 }
 
 async function expectAllowed(fixture: string, entry: string) {
-  const result = await runOxlintFixture(`dao-boundaries/valid/${fixture}`, entry, rule);
-  expect(result.output).toBe('');
-  expect(result.status).toBe(0);
+  const result = await runRule(`dao-boundaries/valid/${fixture}`, entry, rule);
+  expect(result).toEqual([]);
 }
 
 test('DAO boundaries reject database driver imports outside system/database', async () => {
-  await expectRejected(
-    'pg-import-outside',
-    'system/orders/service.ts',
-    'Import the database driver only from system/database or tests/setup/testDatabase.ts or tests/setup/testDatabase.bootstrap.ts.',
-  );
+  for (const fixture of ['pg-import-outside', 'nested-pg-import', 'escaped-driver-import']) {
+    await expectRejected(
+      fixture,
+      'system/orders/service.ts',
+      'Import the database driver only from system/database or tests/setup/testDatabase.ts or tests/setup/testDatabase.bootstrap.ts.',
+    );
+  }
 });
 
 test('DAO boundaries reject sql outside DAO implementations', async () => {
@@ -55,16 +57,13 @@ test('DAO boundaries allow sql only in production DAO implementations', async ()
 test('DAO boundaries reject module-scope sql usage in DAO implementations', async () => {
   const message =
     'Construct SQL queries and fragments inside DAO functions; do not use sql at module scope.';
-  const result = await runOxlintFixture(
+  const result = await runRule(
     'dao-boundaries/invalid/module-scope-sql',
     'system/database/orders/orders.dao.ts',
     rule,
   );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(message);
-  expect(
-    result.output.match(/Construct SQL queries and fragments inside DAO functions/g),
-  ).toHaveLength(3);
+  expect(result).toContain(message);
+  expect(result.filter((text) => text === message)).toHaveLength(3);
 });
 
 test('DAO boundaries reject the removed getDatabase accessor', async () => {
@@ -255,17 +254,7 @@ test('DAO boundaries allow implementations and types inside one domain directory
   );
 });
 
-test('DAO boundaries reject implementation imports by any path and default method parameters', async () => {
-  const result = await runOxlintFixture(
-    'dao-boundaries/invalid/dao-cross-import',
-    'system/database/orders/orders.dao.ts',
-    rule,
-  );
-  expect(result.status).not.toBe(0);
-  expect(result.output).toContain(
-    'DAO implementation modules must not import other DAO implementation modules.',
-  );
-  expect(result.output).toContain('DAO functions must not use default parameter values.');
+test('DAO functions reject default method parameters', async () => {
   await expectRejected(
     'dao-function-default',
     'system/database/orders/orders.dao.ts',
@@ -282,6 +271,7 @@ test('DAO boundaries reject obvious DDL outside migrations and managed administr
         ['ddl-create-table-dao', 'system/database/orders/orders.dao.ts'],
         ['ddl-create-table-migrate', 'system/database/migrate.ts'],
         ['ddl-alter-service', 'system/orders/service.ts'],
+        ['ddl-escaped-service', 'system/orders/service.ts'],
         ['ddl-drop-test', 'tests/orders/service.test.ts'],
         ['ddl-function-helper', 'tests/setup/helpers.ts'],
         ['ddl-create-database-package', 'packages/orders/tests/setup/testDatabase.ts'],
@@ -327,45 +317,52 @@ test('DAO boundaries require named function exports instead of classes and objec
   ]);
 });
 
-test('DAO boundaries reject constructing DAO classes', async () => {
-  const constructMessage = 'Do not construct DAO classes; import named DAO functions.';
-  await Promise.all([
-    expectRejected('new-dao-service', 'system/orders/service.ts', constructMessage),
-    expectRejected('new-dao-test', 'tests/orders/service.test.ts', constructMessage),
-    expectRejected('extra-dao-construct', 'system/database/orders/orders.dao.ts', constructMessage),
-  ]);
-});
-
-test('DAO boundaries reject exposing imported DAO operations as runtime values', async () => {
-  const message = 'Invoke DAO operations directly; do not expose them as values or re-export them.';
-  await Promise.all([
-    expectRejected(
-      'dao-operation-bag',
-      'system/database/database-arrange-observe-surface.ts',
-      message,
-    ),
-    expectRejected('dao-named-operation-value', 'system/orders/service.ts', message),
-    expectRejected('dao-runtime-reexport', 'system/orders/service.ts', message),
-  ]);
-});
-
-test('DAO boundaries reject exported object facades backed by local DAO wrappers', async () => {
+test('DAO boundaries reject constructing local DAO classes', async () => {
   await expectRejected(
-    'dao-exported-wrapper-bag',
-    'system/orders/service.ts',
-    'Do not export object facades backed by DAO operations.',
+    'extra-dao-construct',
+    'system/database/orders/orders.dao.ts',
+    'Do not construct DAO classes; import named DAO functions.',
   );
 });
 
-test('DAO boundaries allow direct DAO calls, type re-exports, and local dispatch adapters', async () => {
+test('DAO boundaries reject runtime re-exports and allow type re-exports', async () => {
+  const message = 'Invoke DAO operations directly; do not expose them as values or re-export them.';
   await Promise.all([
-    expectAllowed('dao-direct-calls', 'system/orders/service.ts'),
+    expectRejected('dao-escaped-reexport', 'system/orders/service.ts', message),
+    expectRejected('dao-runtime-reexport', 'system/orders/service.ts', message),
     expectAllowed('dao-type-reexport', 'system/orders/service.ts'),
-    expectAllowed('dao-local-dispatch-adapter', 'system/orders/service.ts'),
-    expectRejected(
-      'dao-test-spy',
-      'tests/orders/service.test.ts',
-      'Invoke DAO operations directly; do not expose them as values or re-export them.',
-    ),
   ]);
+});
+
+test('DAO imports distinguish direct calls and local bindings from exposed operations', () => {
+  const construct = 'Do not construct DAO classes; import named DAO functions.';
+  const exposed = 'Invoke DAO operations directly; do not expose them as values or re-export them.';
+  const cases: Record<string, string[]> = {
+    'invalid/dao-cross-import/system/database/orders/orders.dao.ts': [
+      'DAO implementation modules must not import other DAO implementation modules.',
+      'DAO functions must not use default parameter values.',
+    ],
+    'invalid/new-dao-service/system/orders/service.ts': [construct],
+    'invalid/new-dao-test/tests/orders/service.test.ts': [construct],
+    'invalid/dao-operation-bag/system/database/database-arrange-observe-surface.ts': [exposed],
+    'invalid/dao-namespace-value/system/orders/service.ts': [exposed],
+    'invalid/dao-named-operation-value/system/orders/service.ts': [exposed],
+    'invalid/dao-test-spy/tests/orders/service.test.ts': [exposed],
+    'invalid/dao-exported-wrapper-bag/system/orders/service.ts': [
+      'Do not export object facades backed by DAO operations.',
+    ],
+    'valid/dao-direct-calls/system/orders/service.ts': [],
+    'valid/dao-shadowed-alias/system/orders/service.ts': [],
+    'valid/dao-local-dispatch-adapter/system/orders/service.ts': [],
+  };
+  const diagnostics = lintFixtureFiles(
+    resolve(import.meta.dir, '../../../.quality-fixtures/dao-boundaries'),
+    resolve(import.meta.dir, '../../fixtures/database/dao-boundaries.json'),
+    Object.keys(cases),
+  );
+  for (const [entry, expected] of Object.entries(cases)) {
+    const messages = diagnostics(entry).map((report) => report.message);
+    if (expected.length === 0) expect(messages, entry).toEqual([]);
+    for (const message of expected) expect(messages, entry).toContain(message);
+  }
 });

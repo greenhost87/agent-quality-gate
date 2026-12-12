@@ -1,83 +1,50 @@
-import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { writeTextFile } from '#system/process/files/files.ts';
-
 import { describe, expect, it } from 'bun:test';
+import { homeInstalledPresetRoot } from '#system/config/agent-quality-gate-home.ts';
 import { readFixture } from '#system/tests/support/fixture-files.ts';
-import { ensureGateInstallNodeModules } from '#system/tests/support/gate-install.ts';
 import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.ts';
+import { projectConfig } from '#system/tests/support/config-fixtures.ts';
+import { writePresetManifest } from '#system/tests/support/preset-fixtures.ts';
 import {
-  createTempYamlConfig,
-  packagesPresetConfig,
-  projectConfig,
-} from '#system/tests/support/config-fixtures.ts';
-import { namedPresetRoots } from '#system/tests/support/preset-fixtures.ts';
-import { readGlobalQualityGateConfig } from '#system/config/global-config/global-config.ts';
-import { installPresetFromSource } from '#system/scripts/install-preset/install-preset.ts';
-import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.ts';
+  findProjectForCwd,
+  normalizeGlobalQualityGateConfig,
+  parseCliConfig,
+  readGlobalQualityGateConfig,
+} from '#system/config/global-config/global-config.ts';
 
-const FIXTURES_ROOT = join(
-  import.meta.dir,
-  '../../../../system/tests/gate/.quality-fixtures',
-  'global-config',
-);
-const { makeTempDirectory } = useTrackedTempDirectories();
-
+const FIXTURES_ROOT = join(import.meta.dir, '../.quality-fixtures/global-config');
+const root = '/projects/example';
 useIsolatedAgentQualityGateHome();
 
-async function writeConfigFromFixture(fixtureName: string): Promise<string> {
-  const configPath = await makeTempDirectory('global-config-');
-  const yaml = await readFixture(FIXTURES_ROOT, fixtureName);
-  await writeTextFile(join(configPath, 'config.yaml'), yaml);
-  return join(configPath, 'config.yaml');
+function projectConfiguration(extra: object) {
+  return normalizeGlobalQualityGateConfig(projectConfig(root, extra));
 }
 
-async function writeConfig(value: object): Promise<string> {
-  return createTempYamlConfig(makeTempDirectory, 'global-config-written-', value);
-}
-
-const writeNamedPresetRoot = namedPresetRoots(makeTempDirectory, 'global-config-preset-');
-
-async function writeProjectRoot(): Promise<string> {
-  const root = await makeTempDirectory('global-config-project-');
-  await mkdir(join(root, 'src'), { recursive: true });
-  return root;
-}
-
-async function readProjectConfiguration(project: string, extra: object) {
-  const configPath = await writeConfig(projectConfig(project, extra));
-  return await readGlobalQualityGateConfig(configPath);
-}
-
-async function readProjectPresetConfig(project: string, extra: object) {
-  return (await readProjectConfiguration(project, extra)).projects[0]?.presetConfig;
+function projectPresetConfig(extra: object) {
+  return projectConfiguration(extra).projects[0]?.presetConfig;
 }
 
 async function expectPresetConfigFromFixture(
   fixtureName: string,
   expected: Record<string, object>,
 ): Promise<void> {
-  const configPath = await writeConfigFromFixture(fixtureName);
+  const configPath = join(FIXTURES_ROOT, fixtureName);
   const config = await readGlobalQualityGateConfig(configPath);
   expect(config.projects[0]?.presetConfig).toEqual(expected);
 }
 
 describe('global config presetConfig', () => {
   it('activates and configures presets from one map', async () => {
-    const project = await writeProjectRoot();
-    const customPreset = await writeNamedPresetRoot('custom-policy');
-    await ensureGateInstallNodeModules();
-    await installPresetFromSource(customPreset);
-    const configPath = await writeConfig(
-      projectConfig(project, {
-        presets: {
-          config: null,
-          'custom-policy': { enabled: true },
-          baseline: { maxInlineParameterObjectMembers: 3 },
-        },
-      }),
-    );
-    const config = await readGlobalQualityGateConfig(configPath);
+    await writePresetManifest(homeInstalledPresetRoot('custom-policy'), 'custom-policy');
+    const config = projectConfiguration({
+      ignorePatterns: ['migrations/**'],
+      presets: {
+        config: null,
+        'custom-policy': { enabled: true },
+        baseline: { maxInlineParameterObjectMembers: 3 },
+      },
+    });
+    expect(config.projects[0]?.ignorePatterns).toEqual(['migrations/**']);
     expect(config.projects[0]?.presets).toEqual(['config', 'custom-policy', 'baseline']);
     expect(config.projects[0]?.presetConfig).toEqual({
       'custom-policy': { enabled: true },
@@ -98,17 +65,19 @@ describe('global config presetConfig', () => {
     });
   });
 
-  it('allows a preset without a presetConfig section', async () => {
-    await expectPresetConfigFromFixture('preset-only.yaml', {});
+  it('allows a preset without a presetConfig section', () => {
+    expect(projectConfiguration({ presets: ['config'] }).projects[0]).toMatchObject({
+      presets: ['config'],
+      presetConfig: {},
+    });
   });
 
-  it('keeps orphaned presetConfig keys when the preset is not listed', async () => {
-    const configPath = await writeConfigFromFixture('missing-preset.yaml');
+  it('rejects separate presetConfig options in version 3', async () => {
+    const configPath = join(FIXTURES_ROOT, 'missing-preset.yaml');
     const config = await readGlobalQualityGateConfig(configPath);
-    expect(config.projects[0]?.presets).toEqual(['config']);
-    expect(config.projects[0]?.presetConfig).toEqual({
-      layout: { placement: { directories: ['system/agents'] } },
-    });
+    expect(config.projects).toEqual([]);
+    const text = await readFixture(FIXTURES_ROOT, 'missing-preset.yaml');
+    expect(() => parseCliConfig(text)).toThrow('Unsupported presetConfig in /tmp/example');
   });
 
   it('stores invalid-looking presetConfig sections as raw objects', async () => {
@@ -124,11 +93,10 @@ describe('global config presetConfig', () => {
     });
   });
 
-  it('stores baseline options under presetConfig.baseline', async () => {
-    const project = await writeProjectRoot();
+  it('stores baseline options under presetConfig.baseline', () => {
     expect(
-      await readProjectPresetConfig(project, {
-        presetConfig: {
+      projectPresetConfig({
+        presets: {
           baseline: {
             maxInlineParameterObjectMembers: 3,
             noClassSuffixes: ['Error', 'Element'],
@@ -143,11 +111,10 @@ describe('global config presetConfig', () => {
     });
   });
 
-  it('drops non-object presetConfig section values', async () => {
-    const project = await writeProjectRoot();
+  it('drops non-object presetConfig section values', () => {
     expect(
-      await readProjectPresetConfig(project, {
-        presetConfig: {
+      projectPresetConfig({
+        presets: {
           baseline: { maxInlineParameterObjectMembers: 3 },
           broken: true,
         },
@@ -157,10 +124,9 @@ describe('global config presetConfig', () => {
     });
   });
 
-  it('ignores flat legacy keys that are not under presetConfig', async () => {
-    const project = await writeProjectRoot();
+  it('ignores flat keys outside presets', () => {
     expect(
-      await readProjectPresetConfig(project, {
+      projectPresetConfig({
         baseline: { maxInlineParameterObjectMembers: 3 },
         modulePlacement: { directories: ['system/agents'] },
       }),
@@ -169,42 +135,49 @@ describe('global config presetConfig', () => {
 });
 
 describe('global config package presets', () => {
-  it('does not activate packages as a preset', async () => {
-    const project = await writeProjectRoot();
-    const config = await readProjectConfiguration(project, {
+  it('does not activate packages as a preset', () => {
+    const config = projectConfiguration({
       presets: ['packages'],
-      presetConfig: packagesPresetConfig({ orders: ['shopify'] }),
     });
     expect(config.projects[0]?.presets).toEqual([]);
-    expect(config.projects[0]?.presetConfig).toEqual(packagesPresetConfig({ orders: ['shopify'] }));
+    expect(config.projects[0]?.presetConfig).toEqual({});
   });
 
   it('accepts home-installed preset names', async () => {
-    const project = await writeProjectRoot();
-    const optionalSource = await writeNamedPresetRoot('demo-optional');
-    await ensureGateInstallNodeModules();
-    await installPresetFromSource(optionalSource);
-    const config = await readProjectConfiguration(project, {
+    await writePresetManifest(homeInstalledPresetRoot('demo-optional'), 'demo-optional');
+    const config = projectConfiguration({
       presets: ['demo-optional', 'config'],
     });
     expect(config.projects[0]?.presets).toEqual(['demo-optional', 'config']);
   });
 
-  it('drops unknown preset names instead of rejecting the project', async () => {
-    const project = await writeProjectRoot();
-    const config = await readProjectConfiguration(project, {
+  it('drops unknown preset names instead of rejecting the project', () => {
+    const config = projectConfiguration({
       presets: ['not-a-real-optional-preset', 'config'],
     });
     expect(config.projects[0]?.presets).toEqual(['config']);
   });
 
-  it('drops absolute preset paths', async () => {
-    const project = await writeProjectRoot();
-    const packagesPreset = await writeNamedPresetRoot('packages');
-    const config = await readProjectConfiguration(project, {
+  it('drops absolute preset paths', () => {
+    const packagesPreset = join(FIXTURES_ROOT, 'packages');
+    const config = projectConfiguration({
       presets: [packagesPreset, 'config'],
     });
     expect(config.projects[0]?.presets).toEqual(['config']);
+  });
+
+  it('ignores obsolete top-level packages config', () => {
+    const config = normalizeGlobalQualityGateConfig({
+      projects: [
+        {
+          root,
+          entries: ['src/index.ts', 'playwright.config.ts'],
+          presets: ['layout', 'playwright'],
+          packages: { allowedRootModules: ['config.ts'] },
+        },
+      ],
+    });
+    expect(config.warnings).toEqual([]);
   });
 
   const conflictCases: Array<{
@@ -215,12 +188,13 @@ describe('global config package presets', () => {
     expectedWarnings: string[];
   }> = [
     {
-      title: 'warns when packages + playwright omit playwright.config.ts from allowedRootModules',
-      entries: ['src/index.ts'],
+      title: 'reports both missing root modules for Playwright and Next.js',
+      entries: ['src/index.ts', 'next.config.ts'],
       presets: ['layout', 'playwright'],
-      allowedRootModules: ['config.ts', 'next.config.ts'],
+      allowedRootModules: ['config.ts'],
       expectedWarnings: [
-        'verify: preset conflict: packages + playwright require playwright.config.ts in presetConfig.layout.packages.allowedRootModules',
+        'verify: preset conflict: packages + playwright require playwright.config.ts in presets.layout.packages.allowedRootModules',
+        'verify: preset conflict: packages requires next.config.ts in presets.layout.packages.allowedRootModules when next.config.ts is in entries',
       ],
     },
     {
@@ -229,7 +203,7 @@ describe('global config package presets', () => {
       presets: ['layout'],
       allowedRootModules: ['config.ts'],
       expectedWarnings: [
-        'verify: preset conflict: packages requires next.config.ts in presetConfig.layout.packages.allowedRootModules when next.config.ts is in entries',
+        'verify: preset conflict: packages requires next.config.ts in presets.layout.packages.allowedRootModules when next.config.ts is in entries',
       ],
     },
     {
@@ -241,16 +215,14 @@ describe('global config package presets', () => {
     },
   ];
   for (const { title, entries, presets, allowedRootModules, expectedWarnings } of conflictCases) {
-    it(title, async () => {
-      const project = await writeProjectRoot();
-      const configPath = await writeConfig(
-        projectConfig(project, {
-          entries,
-          presets,
-          presetConfig: { layout: { packages: { allowedRootModules } } },
-        }),
-      );
-      const config = await readGlobalQualityGateConfig(configPath);
+    it(title, () => {
+      const config = projectConfiguration({
+        entries,
+        presets: {
+          layout: { packages: { allowedRootModules } },
+          ...(presets.includes('playwright') ? { playwright: {} } : {}),
+        },
+      });
       expect(config.warnings).toEqual(expectedWarnings);
       expect(config.projects[0]?.warnings).toEqual(config.warnings);
     });
@@ -258,51 +230,71 @@ describe('global config package presets', () => {
 });
 
 describe('global verify logging config', () => {
-  it('preserves an explicit agent run log setting', async () => {
-    const config = await readGlobalQualityGateConfig(
-      await writeConfig({ projects: [], verify: { agentRunLogs: false } }),
-    );
+  it('preserves an explicit agent run log setting', () => {
+    const config = normalizeGlobalQualityGateConfig({
+      projects: [],
+      verify: { agentRunLogs: false },
+    });
     expect(config.verify).toEqual({ agentRunLogs: false });
   });
 
-  it('ignores a malformed agent run log setting', async () => {
-    const config = await readGlobalQualityGateConfig(
-      await writeConfig({ projects: [], verify: { agentRunLogs: 'off' } }),
-    );
+  it('ignores a malformed agent run log setting', () => {
+    const config = normalizeGlobalQualityGateConfig({
+      projects: [],
+      verify: { agentRunLogs: 'off' },
+    });
     expect(config.verify).toBeUndefined();
   });
 });
 
 describe('global project configuration', () => {
-  it('skips malformed preset config fields', async () => {
-    const project = await writeProjectRoot();
+  it('skips malformed preset config fields', () => {
     for (const malformed of [{ presets: 'not-an-array' }, { presetConfig: 'not-an-object' }]) {
-      const config = await readGlobalQualityGateConfig(
-        await writeConfig({
-          projects: [{ root: project, entries: ['src/index.ts'], ...malformed }],
-        }),
-      );
+      const config = normalizeGlobalQualityGateConfig({
+        projects: [{ root, entries: ['src/index.ts'], ...malformed }],
+      });
       expect(config.projects).toEqual([]);
     }
   });
 });
 
-describe('global config lenient parsing', () => {
-  const invalidConfigs = [
-    { title: 'invalid YAML', prefix: 'global-config-invalid-yaml-', contents: 'projects: [\n' },
-    {
-      title: 'projects is not an array',
-      prefix: 'global-config-invalid-shape-',
-      contents: 'projects: true\n',
-    },
-  ];
-  for (const { title, prefix, contents } of invalidConfigs) {
-    it(`returns no projects for ${title}`, async () => {
-      const configDirectory = await makeTempDirectory(prefix);
-      const configPath = join(configDirectory, 'config.yaml');
-      await writeTextFile(configPath, contents);
-      const config = await readGlobalQualityGateConfig(configPath);
-      expect(config).toEqual({ projects: [], warnings: [] });
-    });
+it('returns no projects for invalid YAML', async () => {
+  const config = await readGlobalQualityGateConfig(join(FIXTURES_ROOT, 'invalid-yaml.txt'));
+  expect(config).toEqual({ projects: [], warnings: [] });
+});
+
+it('returns no projects when projects is not an array', () => {
+  expect(normalizeGlobalQualityGateConfig({ projects: true })).toEqual({
+    projects: [],
+    warnings: [],
+  });
+});
+
+it('rejects a relative project root in CLI configuration', () => {
+  expect(() => parseCliConfig('projects: [{root: relative, entries: [src/index.ts]}]')).toThrow(
+    'Invalid or duplicate project',
+  );
+});
+
+it('a configured project does not cover its immediate parent', () => {
+  const config = projectConfiguration({});
+  expect(findProjectForCwd(root, config.projects)?.root).toBe(root);
+  expect(findProjectForCwd('/projects', config.projects)).toBeUndefined();
+});
+
+it('requires current layout names and points to their replacement', () => {
+  for (const [name, section] of [
+    ['module-placement', 'placement'],
+    ['packages', 'packages'],
+  ] as const) {
+    const text = JSON.stringify(projectConfig(root, { presets: { [name]: {} } }));
+    expect(() => parseCliConfig(text)).toThrow('Use presets.layout.' + section);
   }
+});
+
+it('reports the project and the unknown preset in CLI errors', () => {
+  const input = { projects: [{ root, entries: ['src/index.ts'], presets: ['unknown-example'] }] };
+  expect(() => parseCliConfig(JSON.stringify(input))).toThrow(
+    'Unknown preset "unknown-example" in ' + root,
+  );
 });

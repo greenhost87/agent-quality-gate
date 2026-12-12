@@ -16,9 +16,12 @@ export default defineRule({
   },
   createOnce(context) {
     return {
-      Program() {
+      before() {
+        return context.sourceCode.text.includes('oxlint-disable');
+      },
+      Program(node) {
         const { directives } = context.sourceCode.getDisableDirectives();
-        const end = context.sourceCode.ast.loc.end;
+        const end = node.loc.end;
         for (const directive of directives) {
           if (directive.type === 'enable') {
             continue;

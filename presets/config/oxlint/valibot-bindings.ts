@@ -1,4 +1,4 @@
-import type { ESTree } from '@oxlint/plugins';
+import type { Context, ESTree } from '@oxlint/plugins';
 import * as v from 'valibot';
 
 const VALIBOT_SOURCES = new Set(['valibot', 'valibot/']);
@@ -8,6 +8,18 @@ const ValibotBindingsSchema = v.object({
   namespaces: v.instance(Set),
   named: v.instance(Map),
 });
+
+function mayUseValibot(text: string, marker: 'custom' | 'export'): boolean {
+  if (!text.includes('import')) return false;
+  if (marker === 'custom') {
+    // Identifiers allow Unicode escapes, including in namespace member names.
+    if (!/\bcustom\b/u.test(text) && !text.includes('\\u')) return false;
+  } else if (!text.includes('export') || !text.includes('const')) {
+    return false;
+  }
+  // An escaped module name must start with a literal prefix of "valibot" before its first escape.
+  return text.includes('valibot') || /["'](?:v|va|val|vali|valib|valibo)?\\/u.test(text);
+}
 
 function isValibotSource(source: string): boolean {
   return VALIBOT_SOURCES.has(source) || source.startsWith('valibot/');
@@ -54,7 +66,7 @@ function isValibotBindings(value: unknown): value is ValibotBindings {
   return v.is(ValibotBindingsSchema, value);
 }
 
-export function collectValibotBindings(program: ESTree.Program): ValibotBindings {
+function collectValibotBindings(program: ESTree.Program): ValibotBindings {
   const cached: unknown = Reflect.get(program, CONFIG_BINDINGS_PROP);
   if (isValibotBindings(cached)) {
     return cached;
@@ -62,6 +74,20 @@ export function collectValibotBindings(program: ESTree.Program): ValibotBindings
   const built = buildValibotBindings(program);
   Reflect.set(program, CONFIG_BINDINGS_PROP, built);
   return built;
+}
+
+export function createValibotScan(context: Context, marker: 'custom' | 'export') {
+  let bindings: ValibotBindings = { namespaces: new Set(), named: new Map() };
+  return {
+    before: () => {
+      if (!mayUseValibot(context.sourceCode.text, marker)) return false;
+      bindings = collectValibotBindings(context.sourceCode.ast);
+      return undefined;
+    },
+    get bindings() {
+      return bindings;
+    },
+  };
 }
 
 export function calleeExportName(callee: ESTree.Node, bindings: ValibotBindings): string | null {

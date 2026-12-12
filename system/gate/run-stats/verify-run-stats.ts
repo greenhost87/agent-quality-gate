@@ -22,6 +22,8 @@ async function writeVerifyRunStats(record: VerifyRunStatsRecord): Promise<void> 
       r: record.r,
       ms: record.ms,
       path: record.path,
+      session: record.session,
+      rules: record.rules?.length ? record.rules : undefined,
       ...(record.c === undefined ? {} : { c: record.c }),
       ...(record.b === undefined ? {} : { b: record.b }),
       ...(record.l === undefined ? {} : { l: record.l }),
@@ -50,6 +52,8 @@ export type VerifyRunStatsRecord = {
   /** total wall ms */
   ms: number;
   path: string;
+  session?: string;
+  rules?: string[];
   /** fallow cycle phase (Ф1) */
   c?: number;
   /** fallow boundary-violation phase (Ф2) */

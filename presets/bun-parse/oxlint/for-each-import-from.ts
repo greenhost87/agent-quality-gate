@@ -1,6 +1,5 @@
 import type { ESTree } from '@oxlint/plugins';
 
-import { astIndex } from 'agent-quality-gate/shared/oxlint';
 import { walkAst } from 'agent-quality-gate/shared/oxlint';
 
 export function forEachImportSpecifierFrom(
@@ -17,12 +16,21 @@ export function forEachImportSpecifierFrom(
     }
   };
 
-  if (root.type === 'Program') {
-    for (const node of astIndex(root).nodesOfType('ImportDeclaration')) {
-      visitImport(node);
-    }
+  if (root.type !== 'Program') {
+    walkAst(root, visitImport);
     return;
   }
 
-  walkAst(root, visitImport);
+  // Static imports occur in the program body or inside TypeScript modules.
+  for (const statement of root.body) {
+    if (statement.type === 'ImportDeclaration') {
+      visitImport(statement);
+      continue;
+    }
+    const declaration =
+      statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
+    if (declaration?.type === 'TSModuleDeclaration') {
+      walkAst(declaration, visitImport);
+    }
+  }
 }

@@ -18,7 +18,6 @@ import {
   knownDeadCodeIssueCount,
   type CombinedHealthSection,
   type CombinedOutput,
-  type CombinedUiSection,
   type DeadCodeIssueArrays,
   type FallowStdoutJson,
   type HealthOutput,
@@ -235,19 +234,8 @@ export function combinedOutputFromToolRun(raw: ToolRunResult): CombinedOutput | 
   const combined = v.safeParse(CombinedSchema, parsed.output);
   return combined.success ? combined.output : undefined;
 }
-export function combinedSectionFromToolRun(
-  raw: ToolRunResult,
-  section: 'ui',
-): CombinedUiSection | undefined;
-export function combinedSectionFromToolRun(
-  raw: ToolRunResult,
-  section: 'check',
-): DeadCodeIssueArrays | undefined;
-export function combinedSectionFromToolRun(
-  raw: ToolRunResult,
-  section: 'ui' | 'check',
-): CombinedUiSection | DeadCodeIssueArrays | undefined {
-  return combinedOutputFromToolRun(raw)?.[section];
+export function combinedCheckFromToolRun(raw: ToolRunResult): DeadCodeIssueArrays | undefined {
+  return combinedOutputFromToolRun(raw)?.check;
 }
 
 /** Per-phase exit rule: the process exit code is authoritative for its own diagnostics. */

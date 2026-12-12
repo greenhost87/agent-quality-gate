@@ -15,11 +15,8 @@ export async function withLocalPresetExecutionRoot<T>(
 ): Promise<T> {
   const presetRoot = join(presetsRoot, presetName);
   if (!(await lstat(presetRoot)).isSymbolicLink()) {
-    return withPackageResolutionAt(
-      presetRoot,
-      dirname(presetsRoot),
-      async () => await run(presetRoot),
-    );
+    // Both parallel checks share the checkout link until all presets finish.
+    return run(presetRoot);
   }
 
   const sourceRoot = await realpath(presetRoot);

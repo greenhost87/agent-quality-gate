@@ -1,8 +1,17 @@
 import * as v from 'valibot';
 
-import { applyConfiguredRule } from 'agent-quality-gate/shared/oxlint';
-import type { OxlintRuleSetting } from 'agent-quality-gate/shared/oxlint';
-import type { CheckHint, Diagnostic } from 'agent-quality-gate/shared/verify';
+import {
+  applyConfiguredRule,
+  type OxlintRuleSetting,
+  type CheckHint,
+  type Diagnostic,
+} from 'agent-quality-gate/shared/preset';
+
+export const boundaryRules = [
+  'aqg/no-unknown-parameters',
+  'aqg/no-nullish-except-undefined',
+  'aqg/no-mixed-nullish-types',
+] as const;
 
 const MICRO_SPLIT_RULE_IDS = new Set([
   'aqg/no-thin-forwarders',
@@ -90,6 +99,8 @@ function parseNoMixedNullishTypes(raw: unknown): boolean | undefined {
 
 const BaselineSchema = v.pipe(
   v.looseObject({
+    allowedAbsence: v.optional(v.picklist(['null', 'undefined'])),
+    unknownParameters: v.optional(v.picklist(['type-guard-only', 'boundary-parse'])),
     literalDynamicImportFiles: v.optional(v.unknown()),
     maxInlineParameterObjectMembers: v.optional(v.unknown()),
     noClassSuffixes: v.optional(v.unknown()),
@@ -105,6 +116,8 @@ const BaselineSchema = v.pipe(
     const noNullishExceptUndefined = parseNoNullishExceptUndefined(raw.noNullishExceptUndefined);
     const noMixedNullishTypes = parseNoMixedNullishTypes(raw.noMixedNullishTypes);
     if (
+      raw.allowedAbsence === undefined &&
+      raw.unknownParameters === undefined &&
       literalDynamicImportFiles === undefined &&
       maxInlineParameterObjectMembers === undefined &&
       noClassSuffixes === undefined &&
@@ -114,6 +127,8 @@ const BaselineSchema = v.pipe(
       return undefined;
     }
     return {
+      ...(raw.allowedAbsence ? { allowedAbsence: raw.allowedAbsence } : {}),
+      ...(raw.unknownParameters ? { unknownParameters: raw.unknownParameters } : {}),
       maxInlineParameterObjectMembers: maxInlineParameterObjectMembers ?? -1,
       ...(literalDynamicImportFiles === undefined ? {} : { literalDynamicImportFiles }),
       ...(noClassSuffixes === undefined ? {} : { noClassSuffixes }),
@@ -122,6 +137,12 @@ const BaselineSchema = v.pipe(
     };
   }),
 );
+
+export function validatePresetConfig(raw: object): string | undefined {
+  const result = v.safeParse(BaselineSchema, raw);
+  if (!result.success) return v.summarize(result.issues);
+  return undefined;
+}
 
 export function parsePresetConfig(raw: object | undefined): BaselineGateConfig | undefined {
   if (raw === undefined) {
@@ -149,7 +170,9 @@ export function applyConfiguredRules(
       baseline.noMixedNullishTypes ? 'error' : 'off',
     );
   }
-  if (baseline.noNullishExceptUndefined !== undefined) {
+  if (baseline.allowedAbsence) {
+    rules['aqg/no-nullish-except-undefined'] = ['error', { allowed: baseline.allowedAbsence }];
+  } else if (baseline.noNullishExceptUndefined !== undefined) {
     setRuleSeverity(rules, 'aqg/no-nullish-except-undefined', 'error');
   }
   if (baseline.literalDynamicImportFiles !== undefined) {
@@ -164,7 +187,18 @@ export function applyConfiguredRules(
   }
 }
 
+export function applyConfiguredOverrides(
+  overrides: { rules: Record<string, OxlintRuleSetting> }[],
+  config: object,
+) {
+  const mode = parsePresetConfig(config)?.unknownParameters;
+  if (mode)
+    for (const override of overrides)
+      applyConfiguredRule(override.rules, 'aqg/no-unknown-parameters', { mode });
+}
 export type BaselineGateConfig = {
+  allowedAbsence?: 'null' | 'undefined';
+  unknownParameters?: 'type-guard-only' | 'boundary-parse';
   literalDynamicImportFiles?: string[];
   maxInlineParameterObjectMembers: number;
   noClassSuffixes?: string[];

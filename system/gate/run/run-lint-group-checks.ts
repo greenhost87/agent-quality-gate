@@ -69,6 +69,7 @@ export async function runLintGroupChecks(
   structuralCheck: () => Promise<CheckResult>,
   phaseOrder: readonly string[],
   presetChecks: Promise<{ result: CheckResult[]; ms: number }>,
+  collectAll = false,
 ): Promise<LintGroupRun> {
   const startedAt = performance.now();
   const [lintSettled, structuralSettled, presetsSettled] = await Promise.all([
@@ -79,6 +80,17 @@ export async function runLintGroupChecks(
   if (lintSettled.status === 'rejected') rethrowSettledRejection(lintSettled.reason);
   if (presetsSettled.status === 'rejected') rethrowSettledRejection(presetsSettled.reason);
   const lint = lintSettled.value;
+  if (collectAll) {
+    if (structuralSettled.status === 'rejected') rethrowSettledRejection(structuralSettled.reason);
+    return {
+      ms: performance.now() - startedAt,
+      result: mergeCheckResults(
+        ...(lint.result ? [lint.result] : []),
+        structuralSettled.value.result,
+        ...presetsSettled.value.result.filter((check) => check.lintGroup !== undefined),
+      ),
+    };
+  }
   if (structuralSettled.status === 'rejected') {
     const earlier = selectLintGroup(
       lint,

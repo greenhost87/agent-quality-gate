@@ -43,13 +43,13 @@ ${source.trimEnd()}
 `;
 }
 
-export async function buildDatabaseSqliteExamplesMarkdown(): Promise<string> {
+export async function renderDatabaseSqliteExamplesMarkdown(): Promise<string> {
   const rendered: string[] = [];
   for (const section of sections) {
     rendered.push(renderSection(section, await file(section.sourcePath).text()));
   }
 
-  const markdown = `# database-sqlite preset examples
+  return `# database-sqlite preset examples
 
 Agent-facing examples for the \`database-sqlite\` preset. Managed runtime files are installed under \`.aqg/database-sqlite/\`; use the deterministic sync helper instead of inventing copy paths.
 
@@ -60,16 +60,13 @@ Agent-facing examples for the \`database-sqlite\` preset. Managed runtime files 
 
 The managed test hook creates one migrated \`:memory:\` template, snapshots it with \`database.serialize()\`, and creates a fresh database before every test with \`Database.deserialize()\`. The official Bun SQLite API documents \`strict\`, prepared statements, transactions, serialization, and explicit close behavior.
 
-${rendered.join('\n')}
-`;
-
-  await mkdir(dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, markdown, 'utf8');
-  return markdown;
+${rendered.join('\n')}`;
 }
 
 if (import.meta.main) {
-  await buildDatabaseSqliteExamplesMarkdown();
+  const markdown = await renderDatabaseSqliteExamplesMarkdown();
+  await mkdir(dirname(outputPath), { recursive: true });
+  await writeFile(outputPath, markdown, 'utf8');
   console.log('wrote %s', outputPath);
 }
 

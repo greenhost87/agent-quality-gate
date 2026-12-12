@@ -246,7 +246,7 @@ function stringNodeMatches(node: ESTree.Node, pattern: RegExp): boolean {
   if (node.type === 'Literal' && typeof node.value === 'string') {
     return pattern.test(node.value);
   }
-  return node.type === 'TemplateElement' && pattern.test(node.value.raw);
+  return node.type === 'TemplateElement' && pattern.test(node.value.cooked ?? node.value.raw);
 }
 
 function isSqlDdlLiteral(node: ESTree.Node): boolean {
@@ -370,15 +370,14 @@ export function reportConnectionImport(
   node: ESTree.ImportDeclaration,
   source: string | null,
   isDatabaseFile: boolean,
-  isLifecycleImport: boolean,
   databaseAccessIsInvalid: boolean,
 ): void {
   if (
     source &&
     databaseConnectionImportPattern.test(source) &&
     !isDatabaseFile &&
-    !isLifecycleImport &&
-    !databaseAccessIsInvalid
+    !databaseAccessIsInvalid &&
+    !isDatabaseLifecycleImport(node)
   ) {
     context.report({ node: node.source, messageId: 'connection' });
   }

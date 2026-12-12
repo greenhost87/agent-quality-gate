@@ -36,6 +36,7 @@ export type OxlintOverride = v.InferOutput<typeof OxlintOverrideSchema>;
 export type OxlintJsPlugin = v.InferOutput<typeof OxlintJsPluginSchema>;
 
 const FallowConfigSchema = v.looseObject({
+  duplicates: v.optional(v.looseObject({})),
   rules: v.optional(v.looseObject({})),
   entry: v.optional(v.array(v.string())),
   ignorePatterns: v.optional(v.array(v.string())),

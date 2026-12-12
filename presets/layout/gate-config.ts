@@ -1,7 +1,6 @@
 import * as v from 'valibot';
 
-import { applyConfiguredRule } from 'agent-quality-gate/shared/oxlint';
-import type { OxlintRuleSetting } from 'agent-quality-gate/shared/oxlint';
+import { applyConfiguredRule, type OxlintRuleSetting } from 'agent-quality-gate/shared/preset';
 import { parsePackages, type PackagesGateConfig } from './parse-packages-config.ts';
 import {
   parsePlacement,
@@ -17,7 +16,7 @@ export type { ModulePlacementGateConfig, PackagesGateConfig, RouteCompositionRoo
 export type LayoutGateConfig = {
   placement?: ModulePlacementGateConfig;
   testColocation?: TestColocationGateConfig;
-  /** Present when a test-colocation section was supplied but policy failed to parse. */
+  /** Present when a supplied test-colocation section failed to parse. */
   testColocationInvalid?: true;
   packages?: PackagesGateConfig;
 };
@@ -35,7 +34,8 @@ function placementFromBag(bag: PlainObject): ModulePlacementGateConfig | undefin
 
 function testColocationFromBag(bag: PlainObject): ReturnType<typeof parseTestColocation> {
   const nested = sectionObject(bag, 'testColocation');
-  return nested === undefined ? {} : parseTestColocation(nested);
+  if (nested !== undefined) return parseTestColocation(nested);
+  return Object.hasOwn(bag, 'testColocation') ? { invalid: true } : {};
 }
 
 function packagesFromBag(bag: PlainObject): PackagesGateConfig | undefined {

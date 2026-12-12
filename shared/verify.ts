@@ -1,11 +1,11 @@
 export { executeVerify } from '../system/gate/run/execute-verify.js';
 export type { VerifyRequest, VerifyResult } from '../system/gate/run/execute-verify.js';
-export type {
-  CombinedUiSection,
-  DeadCodeIssueArrays,
-} from '../system/gate/run/fallow/json-schemas.js';
+export type { DeadCodeIssueArrays } from '../system/gate/run/fallow/json-schemas.js';
 export { packagedAssetsDirectory } from '../system/config/packaged-assets/packaged-assets.js';
-export { readOxlintConfig } from '../system/config/verify-config-files/verify-config-files.js';
+export {
+  readOxlintConfig,
+  readOxlintConfigFile,
+} from '../system/config/verify-config-files/verify-config-files.js';
 export { resolvePresetContract } from '../system/presets/preset-catalog.js';
 export { parsePresetManifest } from '../system/presets/parse-preset-manifest.js';
 export {

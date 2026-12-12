@@ -1,6 +1,5 @@
 import type { ESTree } from '@oxlint/plugins';
 
-import { collectLooseRecordSchemaNames } from './handmade-json-schema.ts';
 import { handmadeExportedReturnType } from './handmade-json-shape.ts';
 import type { TypeTables } from './no-handmade-json-types.ts';
 import {
@@ -127,12 +126,12 @@ function collectVariableExportReturns(
   }
 }
 
-function collectExportedReturnReports(
+export function findHandmadeJsonExportedReturns(
   program: ESTree.Program,
   tables: TypeTables,
   looseSchemaNames: ReadonlySet<string>,
-  reported: Map<string, ESTree.BindingIdentifier>,
-): void {
+): Map<string, ESTree.BindingIdentifier> {
+  const reported = new Map<string, ESTree.BindingIdentifier>();
   for (const statement of program.body) {
     if (statement.type !== 'ExportNamedDeclaration') {
       continue;
@@ -152,15 +151,5 @@ function collectExportedReturnReports(
       collectVariableExportReturns(declaration, tables, looseSchemaNames, reported);
     }
   }
-}
-
-export function findHandmadeJsonExportedReturns(
-  program: ESTree.Program,
-  tables: TypeTables,
-  sourceText?: string,
-): Map<string, ESTree.BindingIdentifier> {
-  const reported = new Map<string, ESTree.BindingIdentifier>();
-  const looseSchemaNames = collectLooseRecordSchemaNames(program, sourceText);
-  collectExportedReturnReports(program, tables, looseSchemaNames, reported);
   return reported;
 }

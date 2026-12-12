@@ -52,7 +52,7 @@ Rejects `typeof … ===/!== 'object'` and, in the default `strict` mode, `Array.
 
 A plain-object recipe (`typeof value === 'object' && value !== null && !Array.isArray(value)`) produces one diagnostic instead of separate `typeof` and `Array.isArray` diagnostics. The checks may be reordered, regrouped, or included in a longer `&&` chain. Each recipe must use the same identifier in all three checks.
 
-Tune via `presetConfig.bun-parse.typeofObjectMode`:
+Tune via `presets.bun-parse.typeofObjectMode`:
 
 | Mode          | Behavior                                                                  |
 | ------------- | ------------------------------------------------------------------------- |
@@ -83,8 +83,6 @@ Optional strictness:
 
 ```yaml
 presets:
-  - bun-parse
-presetConfig:
   bun-parse:
     scriptDirectories: [scripts, system/scripts]
     typeofObjectMode: typeof-only # or strict | off

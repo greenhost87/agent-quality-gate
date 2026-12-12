@@ -13,17 +13,17 @@
     "verify": "bun run examples:md && bun run lint && bun run typecheck"
   },
   "dependencies": {
-    "valibot": "1.5.0"
+    "valibot": "1.6.0"
   },
   "devDependencies": {
-    "@testcontainers/postgresql": "12.2.1",
-    "@types/bun": "1.4.3",
-    "oxfmt": "0.73.0",
-    "oxlint": "1.88.0",
-    "testcontainers": "12.2.1",
+    "@testcontainers/postgresql": "12.2.2",
+    "@types/bun": "1.4.5",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "testcontainers": "12.2.2",
     "typescript": "7.0.2"
   },
-  "packageManager": "bun@1.4.0",
+  "packageManager": "bun@1.4.5",
   "ignoreScripts": [
     "ssh2",
     "cpu-features"

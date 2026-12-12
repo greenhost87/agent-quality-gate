@@ -22,6 +22,7 @@ describe('local preset package verify', () => {
     ]);
     expect(request.okLabel).toBe('preset package database');
     expect(request.entries).toContain('payload/**/*.ts');
+    expect(request.entries).toContain('examples/**/*.ts');
     expect(request.ignorePatterns).toContain('.quality-fixtures/**');
   });
 

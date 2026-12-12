@@ -1,15 +1,11 @@
-import { formatPrefixedViolations } from 'agent-quality-gate/shared/verify';
-import type { CheckResult } from 'agent-quality-gate/shared/verify';
+import { formatPrefixedViolations } from 'agent-quality-gate/shared/preset';
+import type { CheckResult } from 'agent-quality-gate/shared/preset';
 
 const TEST_FILE_PATTERN = /\.(?:test|spec|bench|pw)\.(?:[cm]?[jt]sx?)$/u;
 
 const AQG_TOP_LEVEL_SUPPORT_REASON = 'AQG shared test helpers belong under system/tests/support/';
 const AQG_OWNER_TESTS_REASON =
   'test and bench files must live under adapters/*/tests, system/tests/*, presets/*/tests, or presets/*/examples/tests';
-
-const APPLICATION_TESTS_REASON = 'test and bench files must live under tests/';
-const APPLICATION_SUPPORT_REASON =
-  'top-level tests/ may only hold helpers under tests/support/ or tests/setup/';
 
 const AQG_OWNER_TEST_PATH_PATTERNS = [
   /^system\/tests\//u,
@@ -22,8 +18,12 @@ export const TEST_COLOCATION_POLICIES = ['aqg-repository', 'application'] as con
 
 export type TestColocationPolicy = (typeof TEST_COLOCATION_POLICIES)[number];
 
-export type TestColocationGateConfig = {
-  policy: TestColocationPolicy;
+export type TestColocationGateConfig = { policy: 'aqg-repository' } | ApplicationTestColocation;
+
+type ApplicationTestColocation = {
+  policy: 'application';
+  directory?: string;
+  allowedTestFiles?: readonly string[];
 };
 
 export type TestColocationViolation = {
@@ -31,22 +31,13 @@ export type TestColocationViolation = {
   reason: string;
 };
 
-function fileName(relativePath: string): string {
+export function isTestFile(relativePath: string): boolean {
   const separator = relativePath.lastIndexOf('/');
-  return separator === -1 ? relativePath : relativePath.slice(separator + 1);
+  return TEST_FILE_PATTERN.test(relativePath.slice(separator + 1));
 }
 
-function isTopLevelTestsPath(relativePath: string): boolean {
-  return relativePath === 'tests' || relativePath.startsWith('tests/');
-}
-
-function isAllowedApplicationHelperPath(relativePath: string): boolean {
-  return (
-    relativePath === 'tests/support' ||
-    relativePath.startsWith('tests/support/') ||
-    relativePath === 'tests/setup' ||
-    relativePath.startsWith('tests/setup/')
-  );
+function isInDirectory(relativePath: string, directory: string): boolean {
+  return relativePath.startsWith(`${directory}/`);
 }
 
 function isAllowedAqgOwnerTestPath(relativePath: string): boolean {
@@ -54,31 +45,34 @@ function isAllowedAqgOwnerTestPath(relativePath: string): boolean {
 }
 
 function violationForAqgRepositoryPath(relativePath: string): TestColocationViolation | undefined {
-  const isTestFile = TEST_FILE_PATTERN.test(fileName(relativePath));
-  if (isTestFile && !isAllowedAqgOwnerTestPath(relativePath)) {
+  if (isTestFile(relativePath) && !isAllowedAqgOwnerTestPath(relativePath)) {
     return { path: relativePath, reason: AQG_OWNER_TESTS_REASON };
   }
-  if (isTopLevelTestsPath(relativePath)) {
+  if (isInDirectory(relativePath, 'tests')) {
     return { path: relativePath, reason: AQG_TOP_LEVEL_SUPPORT_REASON };
   }
   return undefined;
 }
 
-function violationForApplicationPath(relativePath: string): TestColocationViolation | undefined {
-  const isTestFile = TEST_FILE_PATTERN.test(fileName(relativePath));
-  if (!isTopLevelTestsPath(relativePath)) {
-    if (isTestFile) {
-      return { path: relativePath, reason: APPLICATION_TESTS_REASON };
-    }
+function violationForApplicationPath(
+  relativePath: string,
+  config: ApplicationTestColocation,
+): TestColocationViolation | undefined {
+  const directory = config.directory ?? 'tests';
+  const inside = isInDirectory(relativePath, directory);
+  if (isTestFile(relativePath)) {
+    if (inside || config.allowedTestFiles?.includes(relativePath)) return undefined;
+    return { path: relativePath, reason: `test and bench files must live under ${directory}/` };
+  }
+  const support = `${directory}/support`;
+  const setup = `${directory}/setup`;
+  if (!inside || isInDirectory(relativePath, support) || isInDirectory(relativePath, setup)) {
     return undefined;
   }
-  if (isTestFile) {
-    return undefined;
-  }
-  if (isAllowedApplicationHelperPath(relativePath)) {
-    return undefined;
-  }
-  return { path: relativePath, reason: APPLICATION_SUPPORT_REASON };
+  return {
+    path: relativePath,
+    reason: `${directory === 'tests' ? 'top-level ' : ''}${directory}/ may only hold helpers under ${support}/ or ${setup}/`,
+  };
 }
 
 export function colocationListIgnorePatterns(
@@ -95,13 +89,13 @@ export function colocationListIgnorePatterns(
 
 export function findTestColocationViolationsFromRelativePaths(
   relativePaths: readonly string[],
-  policy: TestColocationPolicy,
+  config: TestColocationGateConfig,
 ): TestColocationViolation[] {
   const violations: TestColocationViolation[] = [];
   for (const relativePath of relativePaths) {
     const violation =
-      policy === 'application'
-        ? violationForApplicationPath(relativePath)
+      config.policy === 'application'
+        ? violationForApplicationPath(relativePath, config)
         : violationForAqgRepositoryPath(relativePath);
     if (violation !== undefined) {
       violations.push(violation);
@@ -113,9 +107,9 @@ export function findTestColocationViolationsFromRelativePaths(
 
 export function rejectMisplacedTestsFromRelativePaths(
   relativePaths: readonly string[],
-  policy: TestColocationPolicy = 'aqg-repository',
+  config: TestColocationGateConfig = { policy: 'aqg-repository' },
 ): CheckResult {
-  const violations = findTestColocationViolationsFromRelativePaths(relativePaths, policy);
+  const violations = findTestColocationViolationsFromRelativePaths(relativePaths, config);
   return formatPrefixedViolations(
     'layout/test-colocation',
     violations.map((violation) => `${violation.path}: ${violation.reason}`),

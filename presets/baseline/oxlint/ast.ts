@@ -133,3 +133,33 @@ export function directReturnExpression(
   }
   return null;
 }
+
+export function exportedTypeAliasVisitor(visit: (alias: ESTree.TSTypeAliasDeclaration) => void) {
+  return {
+    ExportNamedDeclaration(node: ESTree.ExportNamedDeclaration) {
+      if (node.declaration?.type === 'TSTypeAliasDeclaration') visit(node.declaration);
+    },
+  };
+}
+
+/** Visit named functions and function-valued bindings, including direct exports. */
+export function forEachTopLevelFunction(
+  program: ESTree.Program,
+  visit: (
+    id: Extract<ESTree.Node, { type: 'Identifier' }>,
+    value: ESTree.ArrowFunctionExpression | ESTree.Function,
+  ) => void,
+): void {
+  for (const statement of program.body) {
+    const declaration = declarationNode(statement);
+    if (declaration?.type === 'FunctionDeclaration' && declaration.id) {
+      visit(declaration.id, declaration);
+    }
+    if (declaration?.type !== 'VariableDeclaration') continue;
+    for (const item of declaration.declarations) {
+      if (item.id.type === 'Identifier' && item.init && isFunctionLike(item.init)) {
+        visit(item.id, item.init);
+      }
+    }
+  }
+}

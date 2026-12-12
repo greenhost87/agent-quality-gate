@@ -22,9 +22,19 @@ const VERSION_NEEDLES: readonly VersionNeedle[] = [
     replacement: (toVersion) => `bun ./system/install/cli.ts --version ${toVersion}`,
   },
   {
+    relativePath: 'docs/aqg-check.yml',
+    needle: (version) => `AQG_VERSION: '${version}'`,
+    replacement: (version) => `AQG_VERSION: '${version}'`,
+  },
+  {
+    relativePath: 'docs/installation.md',
+    needle: (version) => version,
+    replacement: (version) => version,
+  },
+  {
     relativePath: 'system/scripts/install-local/parse-install-args.ts',
-    needle: (fromVersion) => `Install a specific release (e.g. ${fromVersion}); default: latest`,
-    replacement: (toVersion) => `Install a specific release (e.g. ${toVersion}); default: latest`,
+    needle: (fromVersion) => `(e.g. ${fromVersion})`,
+    replacement: (toVersion) => `(e.g. ${toVersion})`,
   },
 ];
 
@@ -37,7 +47,7 @@ function replaceNeedle(
   if (!content.includes(needle)) {
     throw new Error(`${relativePath} missing ${needle}`);
   }
-  return content.replace(needle, replacement);
+  return content.replaceAll(needle, replacement);
 }
 
 export const VERSION_SURFACES: readonly VersionSurface[] = VERSION_NEEDLES.map((versionedFile) => ({
@@ -81,7 +91,7 @@ export const BUMP_VERSION_USAGE = `Usage: bun run bump-version -- <X.Y.Z> [--cwd
 Update user-facing release version pins:
 
   package.json
-  README.md install example
+  README.md, docs/installation.md and docs/aqg-check.yml examples
   system/scripts/install-local/parse-install-args.ts help example
 
   <X.Y.Z>       Target release version

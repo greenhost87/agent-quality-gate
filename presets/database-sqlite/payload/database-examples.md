@@ -94,4 +94,3 @@ test('starts from the migrated template for every test', () => {
   expect(listOrdersByStatus(currentDatabase(), 'open')).toEqual([]);
 });
 ```
-

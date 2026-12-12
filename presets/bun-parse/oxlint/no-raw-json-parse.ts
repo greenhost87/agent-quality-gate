@@ -1,6 +1,11 @@
 import { defineRule, type Context, type ESTree } from '@oxlint/plugins';
 
-import { isAstNode, type AstParentOf, unwrapExpression } from 'agent-quality-gate/shared/oxlint';
+import {
+  astParentOf,
+  isAstNode,
+  type AstParentOf,
+  unwrapExpression,
+} from 'agent-quality-gate/shared/oxlint';
 import {
   createEmptyBunFileBindings,
   isBunFileFactoryCall,
@@ -24,30 +29,9 @@ import {
 import { sourceImportsValibot, sourceUsesParseJson } from './source-fast-path.ts';
 import { scanBareParseJsonViolations } from './valibot-bare-parse-json.ts';
 
-function memberCallCallee(node: ESTree.CallExpression): ESTree.MemberExpression | null {
-  const callee = unwrapExpression(node.callee);
-  return callee.type === 'MemberExpression' ? callee : null;
-}
-
 function isIdentifierNamed(node: ESTree.Expression, name: string): boolean {
   const unwrapped = unwrapExpression(node);
   return unwrapped.type === 'Identifier' && unwrapped.name === name;
-}
-
-function isMemberCallOn(node: ESTree.CallExpression, member: string, objectName: string): boolean {
-  const callee = memberCallCallee(node);
-  return (
-    callee != null && memberName(callee) === member && isIdentifierNamed(callee.object, objectName)
-  );
-}
-
-function isMemberMethodCall(node: ESTree.CallExpression, member: string): boolean {
-  const callee = memberCallCallee(node);
-  return callee != null && memberName(callee) === member;
-}
-
-function isJsonParseCall(node: ESTree.CallExpression): boolean {
-  return isMemberCallOn(node, 'parse', 'JSON');
 }
 
 function isAllowedJsonReceiver(
@@ -62,52 +46,22 @@ function isAllowedJsonReceiver(
   return receiver.type === 'Identifier' && isConstBunFileBinding(context, receiver, fileBindings);
 }
 
-function isBunFileJsonCall(
+function jsonCallKind(
   context: Context,
   node: ESTree.CallExpression,
   fileBindings: BunFileBindings,
-): boolean {
-  const callee = memberCallCallee(node);
-  if (callee == null || memberName(callee) !== 'json') {
-    return false;
-  }
-  return isAllowedJsonReceiver(context, callee.object, fileBindings);
-}
-
-function isBunReadableStreamToJson(node: ESTree.CallExpression): boolean {
-  return isMemberCallOn(node, 'readableStreamToJSON', 'Bun');
-}
-
-function rawJsonCallKind(
-  context: Context,
-  node: ESTree.CallExpression,
-  fileBindings: BunFileBindings,
-): 'jsonMethod' | 'jsonParse' | null {
-  if (isJsonParseCall(node)) {
-    return 'jsonParse';
-  }
-  if (isMemberMethodCall(node, 'json') && !isBunFileJsonCall(context, node, fileBindings)) {
-    return 'jsonMethod';
-  }
-  return null;
-}
-
-function isBunJsonSource(
-  context: Context,
-  node: ESTree.CallExpression,
-  fileBindings: BunFileBindings,
-): boolean {
-  return isBunFileJsonCall(context, node, fileBindings) || isBunReadableStreamToJson(node);
-}
-
-function reportRawJsonCall(
-  context: Context,
-  node: ESTree.CallExpression,
-  fileBindings: BunFileBindings,
-): void {
-  const kind = rawJsonCallKind(context, node, fileBindings);
-  if (kind != null) {
-    context.report({ node, messageId: kind });
+): 'jsonMethod' | 'jsonParse' | 'bun' | null {
+  const callee = unwrapExpression(node.callee);
+  if (callee.type !== 'MemberExpression') return null;
+  switch (memberName(callee)) {
+    case 'parse':
+      return isIdentifierNamed(callee.object, 'JSON') ? 'jsonParse' : null;
+    case 'json':
+      return isAllowedJsonReceiver(context, callee.object, fileBindings) ? 'bun' : 'jsonMethod';
+    case 'readableStreamToJSON':
+      return isIdentifierNamed(callee.object, 'Bun') ? 'bun' : null;
+    default:
+      return null;
   }
 }
 
@@ -119,12 +73,10 @@ function visitRawJsonCallExpression(
   rawJsonTracker: RawJsonValidationTracker,
   parentOf: AstParentOf,
 ): void {
-  if (rawJsonCallKind(context, node, fileBindings) != null) {
-    reportRawJsonCall(context, node, fileBindings);
-    return;
-  }
-
-  if (!isBunJsonSource(context, node, fileBindings)) {
+  const kind = jsonCallKind(context, node, fileBindings);
+  if (kind === null) return;
+  if (kind !== 'bun') {
+    context.report({ node, messageId: kind });
     return;
   }
   if (isValidationInput(node, valibotBindings, parentOf)) {
@@ -152,12 +104,15 @@ export const noRawJsonParse = defineRule({
   },
   createOnce(context) {
     let trackValibot = false;
+    let trackFiles = false;
     let scanBareParseJson = false;
     let valibotBindings: ParseValibotBindings = EMPTY_VALIBOT_BINDINGS;
     let fileBindings = createEmptyBunFileBindings();
     let rawJsonTracker = createRawJsonValidationTracker();
 
     function parentOf(node: ESTree.Node): ESTree.Node | null {
+      const parentLink = astParentOf(node);
+      if (parentLink) return parentLink;
       const ancestors = context.sourceCode.getAncestors(node);
       const parent: unknown = ancestors[ancestors.length - 1];
       return isAstNode(parent) ? parent : null;
@@ -173,24 +128,31 @@ export const noRawJsonParse = defineRule({
         ) {
           return false;
         }
-        trackValibot = sourceImportsValibot(sourceText);
+        // A JSON.stringify call alone needs neither validation nor a visitor walk.
+        const escaped = sourceText.includes('\\u');
+        const jsonMethod = escaped || /\bjson\b/u.test(sourceText);
+        const bunJson = jsonMethod || sourceText.includes('readableStreamToJSON');
+        const bareParse = sourceUsesParseJson(sourceText);
+        if (!bunJson && !bareParse && !sourceText.includes('parse')) return false;
+        trackFiles = jsonMethod && (sourceText.includes('file') || sourceText.includes('\\'));
+        trackValibot = (bunJson || bareParse) && sourceImportsValibot(sourceText);
         valibotBindings = trackValibot
           ? collectParseValibotBindings(context.sourceCode.ast)
           : EMPTY_VALIBOT_BINDINGS;
         fileBindings = createEmptyBunFileBindings();
         rawJsonTracker = createRawJsonValidationTracker();
-        scanBareParseJson = trackValibot && sourceUsesParseJson(sourceText);
+        scanBareParseJson = trackValibot && bareParse;
         return undefined;
       },
       ImportDeclaration(node) {
-        if (node.source.value === 'bun') {
+        if (trackFiles && node.source.value === 'bun') {
           for (const specifier of node.specifiers) {
             noteBunFileImport(context, specifier, fileBindings);
           }
         }
       },
       VariableDeclarator(node) {
-        noteConstBunFileBinding(context, node, parentOf(node), fileBindings);
+        if (trackFiles) noteConstBunFileBinding(context, node, parentOf(node), fileBindings);
       },
       CallExpression(node) {
         visitRawJsonCallExpression(

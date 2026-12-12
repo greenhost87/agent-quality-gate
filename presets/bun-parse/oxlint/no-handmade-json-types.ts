@@ -1,7 +1,7 @@
 import { defineRule, type ESTree } from '@oxlint/plugins';
 
 import { findHandmadeJsonExportedReturns } from './handmade-export-returns.ts';
-import { findHandmadeJsonSchemaNames } from './handmade-json-schema.ts';
+import { scanHandmadeJsonSchemas } from './handmade-json-schema.ts';
 import { collectTypeTables, findHandmadeJsonTypeNames } from './handmade-json-shape.ts';
 
 export const noHandmadeJsonTypes = defineRule({
@@ -28,10 +28,12 @@ export const noHandmadeJsonTypes = defineRule({
         for (const id of findHandmadeJsonTypeNames(tables).values()) {
           report(id);
         }
-        for (const id of findHandmadeJsonSchemaNames(program, sourceText).values()) {
+        const schemas = scanHandmadeJsonSchemas(program, sourceText);
+        for (const id of schemas.reported.values()) {
           report(id);
         }
-        for (const id of findHandmadeJsonExportedReturns(program, tables, sourceText).values()) {
+        const returns = findHandmadeJsonExportedReturns(program, tables, schemas.looseSchemaNames);
+        for (const id of returns.values()) {
           report(id);
         }
       },

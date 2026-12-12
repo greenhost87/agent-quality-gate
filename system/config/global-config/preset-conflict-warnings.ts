@@ -44,7 +44,7 @@ export function collectPresetConflictWarnings(project: GlobalProject): string[] 
     return [];
   }
   const allowed = new Set(packagesAllowedRootModules(project));
-  const hint = 'presetConfig.layout.packages.allowedRootModules';
+  const hint = 'presets.layout.packages.allowedRootModules';
   const warnings: string[] = [];
   if (project.presets.includes('playwright') && !allowed.has(PLAYWRIGHT_CONFIG)) {
     warnings.push(

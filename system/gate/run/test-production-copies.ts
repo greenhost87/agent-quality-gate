@@ -22,7 +22,11 @@ const DupesSectionSchema = v.object({
   clone_groups: v.array(v.object({ instances: v.array(CloneInstanceSchema) })),
 });
 
-async function hasTestSources(directory: string, prefix = ''): Promise<boolean> {
+async function hasTestSources(
+  directory: string,
+  directories: readonly string[],
+  prefix = '',
+): Promise<boolean> {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (
       entry.name.startsWith('.') ||
@@ -31,26 +35,34 @@ async function hasTestSources(directory: string, prefix = ''): Promise<boolean> 
       continue;
     }
     const path = `${prefix}${entry.name}`;
-    if (entry.isDirectory() && (await hasTestSources(join(directory, entry.name), `${path}/`))) {
+    if (
+      entry.isDirectory() &&
+      (await hasTestSources(join(directory, entry.name), directories, `${path}/`))
+    ) {
       return true;
     }
-    if (entry.isFile() && /\.[cm]?[jt]sx?$/u.test(path) && isTestFilePath(path)) {
+    if (entry.isFile() && /\.[cm]?[jt]sx?$/u.test(path) && isTestFilePath(path, directories)) {
       return true;
     }
   }
   return false;
 }
 
-function copyDiagnostics(output: v.InferOutput<typeof DupesSectionSchema>): Diagnostic[] {
+function copyDiagnostics(
+  output: v.InferOutput<typeof DupesSectionSchema>,
+  directories: readonly string[],
+): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const seen = new Set<string>();
   for (const group of output.clone_groups) {
-    const production = group.instances.filter((instance) => !isTestFilePath(instance.file));
+    const production = group.instances.filter(
+      (instance) => !isTestFilePath(instance.file, directories),
+    );
     if (production.length === 0) {
       continue;
     }
     for (const instance of group.instances) {
-      if (!isTestFilePath(instance.file)) {
+      if (!isTestFilePath(instance.file, directories)) {
         continue;
       }
       const sources = production.map((source) => `${source.file}:${source.start_line}`).join(', ');
@@ -93,8 +105,9 @@ function copyDiagnostics(output: v.InferOutput<typeof DupesSectionSchema>): Diag
 export async function checkTestProductionCopies(
   projectRoot: string,
   raw: ToolRunResult,
+  directories: readonly string[] = [],
 ): Promise<CheckResult> {
-  if (!(await hasTestSources(projectRoot))) {
+  if (!(await hasTestSources(projectRoot, directories))) {
     return emptyCheckResult();
   }
   const dupes = combinedDupesSectionFromToolRun(raw);
@@ -107,7 +120,7 @@ export async function checkTestProductionCopies(
       `Fallow test-copy analysis returned an invalid dupes section: ${v.summarize(parsed.issues)}`,
     );
   }
-  const diagnostics = copyDiagnostics(parsed.output);
+  const diagnostics = copyDiagnostics(parsed.output, directories);
   return checkResultFromDiagnostics(diagnostics, {
     hints: diagnostics.length > 0 ? [{ kind: 'builtin', id: 'code-duplication' }] : undefined,
   });

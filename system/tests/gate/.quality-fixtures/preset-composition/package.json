@@ -1,0 +1,19 @@
+{
+  "name": "aqg-preset-composition",
+  "private": true,
+  "dependencies": {
+    "valibot": "1.4.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@testcontainers/postgresql": "12.0.4",
+    "@types/bun": "1.4.0",
+    "@types/node": "18.19.130",
+    "bun-types": "1.4.0",
+    "testcontainers": "12.0.4"
+  },
+  "ignoreScripts": [
+    "ssh2",
+    "cpu-features"
+  ]
+}

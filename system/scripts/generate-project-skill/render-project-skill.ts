@@ -84,7 +84,7 @@ function section(title: string, rules: readonly string[]): string[] {
 }
 
 function presetActive(project: GlobalProject, name: string): boolean {
-  return project.presets.includes(name);
+  return project.baselinePreset === name || project.presets.includes(name);
 }
 
 function layoutRules(project: GlobalProject): string[] {
@@ -159,9 +159,8 @@ function playwrightRules(project: GlobalProject): string[] {
   ];
 }
 
-export function renderProjectSkill(input: ProjectSkillRenderInput): string {
-  const duplicates = optionalObject(input.fallowConfig.duplicates) ?? {};
-  const health = optionalObject(input.fallowConfig.health) ?? {};
+function typescriptRules(input: ProjectSkillRenderInput, hasBaseline: boolean): string[] {
+  const baseline = hasBaseline ? optionalObject(input.project.presetConfig.baseline) : undefined;
   const compiler = optionalObject(input.tsconfig?.compilerOptions) ?? {};
   const maxLines = optionNumber(ruleValue(input.oxlintRows, 'max-lines'), 'max', 400);
   const codeLineLimits = input.oxlintRows
@@ -177,15 +176,60 @@ export function renderProjectSkill(input: ProjectSkillRenderInput): string {
     3,
   );
   const suffixes = optionStrings(ruleValue(input.oxlintRows, 'aqg/no-class'), 'suffixes');
+  const classRule =
+    suffixes.length === 0
+      ? 'Runtime classes are forbidden.'
+      : `Runtime classes are forbidden except names ending in ${suffixes.map((suffix) => `\`${suffix}\``).join(' or ')}.`;
+  return [
+    '## TypeScript and module shape',
+    '',
+    `- Write strict ESM TypeScript. Preserve configured compiler constraints and aliases (${markdownJson(compiler.paths ?? {})}).`,
+    '- Validate untrusted values and keep precise types. Do not use `any`, non-null assertions, unsafe assertions, double assertions through `unknown`, or unsafe value flows.',
+    ...(hasBaseline
+      ? [
+          baseline?.unknownParameters === 'boundary-parse'
+            ? '- Pass unknown parameters directly to Valibot parse or safeParse. Do not use type guards.'
+            : '- Use unknown parameters only in type guards.',
+        ]
+      : []),
+    ...(baseline?.allowedAbsence === 'null' || baseline?.allowedAbsence === 'undefined'
+      ? ['- Represent missing values with `' + baseline.allowedAbsence + '`.']
+      : []),
+    ...(compiler.emitDecoratorMetadata === true
+      ? ['- Keep runtime imports for constructor injection in decorated classes.']
+      : []),
+    '- Define explicit named object shapes. Do not use `Pick`, `Omit`, `Partial`, `NonNullable`, intersections, or empty interfaces.',
+    ...(hasBaseline
+      ? [
+          '- Do not use indexed-access types, identity aliases, or aliases that merely rename an export. Derive string-literal types from one runtime catalog; keep `*.types.ts` files type-only.',
+        ]
+      : []),
+    '- Use separate type-only imports and exports. Export declarations from their owner; do not add barrels, forwarding exports, export proxies, or runtime re-exports.',
+    ...(ruleValue(input.oxlintRows, 'aqg/no-class') === undefined
+      ? []
+      : [`- Prefer functions and data. ${classRule}`]),
+    ...(hasBaseline
+      ? [
+          '- Use static imports. Dynamic `import()` is allowed only in configured runtime-boundary files with relative string literals.',
+          `- Extract inline parameter object types above ${String(maxInlineMembers)} members.`,
+        ]
+      : []),
+    `- ${fileLineGuidance}`,
+    '- Handle promises explicitly: no floating promises, async executors, thenable misuse, or pointless `async`/`await`.',
+    `- Follow the project formatter (${markdownJson(input.formatter ?? {})}).`,
+  ];
+}
+
+export function renderProjectSkill(input: ProjectSkillRenderInput): string {
+  const duplicates = optionalObject(input.fallowConfig.duplicates) ?? {};
+  const health = optionalObject(input.fallowConfig.health) ?? {};
+  const hasBaseline =
+    input.project.baselinePreset === undefined || input.project.baselinePreset === 'baseline';
   const componentComplexity = optionNumber(ruleValue(input.oxlintRows, 'complexity'), 'max', 8);
   const maxCyclomatic = typeof health.maxCyclomatic === 'number' ? health.maxCyclomatic : 20;
   const maxCognitive = typeof health.maxCognitive === 'number' ? health.maxCognitive : 15;
   const minTokens = typeof duplicates.minTokens === 'number' ? duplicates.minTokens : 30;
   const minLines = typeof duplicates.minLines === 'number' ? duplicates.minLines : 3;
-  const classRule =
-    suffixes.length === 0
-      ? 'Runtime classes are forbidden.'
-      : `Runtime classes are forbidden except names ending in ${suffixes.map((suffix) => `\`${suffix}\``).join(' or ')}.`;
   return [
     '---',
     `name: ${input.skillName}`,
@@ -196,24 +240,14 @@ export function renderProjectSkill(input: ProjectSkillRenderInput): string {
     '',
     'Apply these constraints while designing a change. `AGENTS.md` remains authoritative for product, safety, documentation, and verification workflow.',
     '',
-    '## TypeScript and module shape',
-    '',
-    `- Write strict ESM TypeScript. Preserve configured compiler constraints and aliases (${markdownJson(compiler.paths ?? {})}).`,
-    '- Validate untrusted values and keep precise types. Do not use `any`, non-null assertions, unsafe assertions, double assertions through `unknown`, unsafe value flows, or `unknown` parameters.',
-    '- Define explicit named object shapes. Do not use `Pick`, `Omit`, `Partial`, `NonNullable`, intersections, indexed-access types, empty interfaces, identity aliases, or aliases that merely rename an export.',
-    '- Derive exported string-literal types from one runtime catalog declared `as const`. Keep `*.types.ts` files type-only.',
-    '- Use separate type-only imports and exports. Export declarations from their owner; do not add barrels, forwarding exports, export proxies, or runtime re-exports.',
-    `- Prefer functions and data. ${classRule}`,
-    '- Use static imports. Dynamic `import()` is allowed only in configured runtime-boundary files with relative string literals.',
-    `- Extract inline parameter object types above ${String(maxInlineMembers)} members. ${fileLineGuidance}`,
-    '- Handle promises explicitly: no floating promises, async executors, thenable misuse, or pointless `async`/`await`.',
-    `- Follow the project formatter (${markdownJson(input.formatter ?? {})}).`,
+    ...typescriptRules(input, hasBaseline),
     '',
     '## Reachability, reuse, and complexity',
     '',
     '- Every production file, export, type, dependency, enum member, and class member must be reachable and used. Delete obsolete API and migrate consumers directly; never add artificial usages.',
     '- Keep imports resolvable and dependencies declared. Avoid circular imports, re-export cycles, duplicate exports, and boundary violations.',
-    '- Avoid thin forwarders, constant wrappers, identity aliases, thin UI wrappers, duplicated prop shapes, and speculative micro-modules.',
+    '- Avoid thin UI wrappers, duplicated prop shapes, and speculative micro-modules.',
+    ...(hasBaseline ? ['- Avoid thin forwarders, constant wrappers, and identity aliases.'] : []),
     `- Keep cyclomatic complexity at most ${String(maxCyclomatic)}, cognitive complexity at most ${String(maxCognitive)}, and component complexity at most ${String(componentComplexity)}.`,
     `- Avoid near-duplicate blocks from ${String(minTokens)} tokens and ${String(minLines)} lines. Reuse the smallest real shared primitive.`,
     '- Do not suppress diagnostics. Disable directives are forbidden; suppressions require reasons and cannot become stale.',
@@ -222,8 +256,16 @@ export function renderProjectSkill(input: ProjectSkillRenderInput): string {
     ...section('Configuration and parsing', parsingRules(input.project)),
     ...section('Database', databaseRules(input.project)),
     ...section('Tests and Playwright', [
-      '- Exercise imported production implementations. Do not replace, spy on, mutate, hand-port, or copy project implementation modules. Only external packages and builtins are mockable boundaries.',
-      '- Keep expectations independent of production logic. Do not leave skipped/focused tests, JSON clone tricks, double-wrapped equality assertions, or inline multiline test data.',
+      ...(hasBaseline || input.project.testRunner === 'jest'
+        ? [
+            '- Exercise imported production implementations. Do not replace, spy on, mutate, hand-port, or copy project implementation modules. Only external packages and builtins are mockable boundaries.',
+          ]
+        : []),
+      ...(hasBaseline
+        ? [
+            '- Keep expectations independent of production logic. Do not leave JSON clone tricks, double-wrapped equality assertions, or inline multiline test data.',
+          ]
+        : []),
       ...playwrightRules(input.project),
       ...(presetActive(input.project, 'n8n-lints')
         ? [

@@ -1,0 +1,40 @@
+{
+  "name": "playwright-scenarios",
+  "engines": ["ts"],
+  "requires": ["playwright"],
+  "files": [
+    {
+      "destination": "tests/support/aqg-scenario.helpers.ts",
+      "source": "examples/tests/support/aqg-scenario.helpers.ts"
+    },
+    {
+      "destination": "tests/e2e/auth.example.scenario.pw.ts",
+      "source": "examples/tests/e2e/auth.example.scenario.pw.ts",
+      "exampleOnly": true
+    }
+  ],
+  "dependencies": [
+    {
+      "name": "@playwright/test",
+      "version": "1.66.0",
+      "section": "devDependencies"
+    }
+  ],
+  "ignoreScripts": [],
+  "oxlint": {
+    "nativePlugins": [],
+    "plugins": [
+      {
+        "name": "playwright-scenarios",
+        "specifier": "oxlint/playwright-scenarios.ts"
+      }
+    ],
+    "rules": {
+      "playwright-scenarios/scenario-contract": {
+        "severity": "error",
+        "phase": "boundaries"
+      }
+    },
+    "overrides": []
+  }
+}

@@ -74,13 +74,13 @@ ${stripFileBanner(source).trimEnd()}
 `;
 }
 
-export async function buildDatabaseExamplesMarkdown(): Promise<string> {
+export async function renderDatabaseExamplesMarkdown(): Promise<string> {
   const renderedSections: string[] = [];
   for (const section of sections) {
     renderedSections.push(renderSection(section, await file(section.sourcePath).text()));
   }
 
-  const markdown = `# Database preset examples
+  return `# Database preset examples
 
 Agent-facing copy targets for the \`database\` preset. Sources under \`examples/\` are linted and typechecked by the preset pack (baseline + database oxlint rules). Managed runtime files stay in \`payload/\` (\`connection.ts\`, \`migrate.ts\`, \`testDatabase*.ts\`).
 
@@ -98,16 +98,13 @@ After verify in a target project, read this file at \`.aqg/database/database-exa
 - Optional DAO reads use \`rows[0] ?? null\`; mapped reads inspect and map the first row inline.
 - \`UPDATE\` / \`DELETE\` not-found checks use \`RETURNING\` plus \`rows.length === 0\` — no \`dao-result.ts\` / \`map-first-row.ts\` modules or Bun SQL \`count\` metadata.
 
-${renderedSections.join('\n')}
-`;
-
-  await mkdir(dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, markdown, 'utf8');
-  return markdown;
+${renderedSections.join('\n')}`;
 }
 
 if (import.meta.main) {
-  await buildDatabaseExamplesMarkdown();
+  const markdown = await renderDatabaseExamplesMarkdown();
+  await mkdir(dirname(outputPath), { recursive: true });
+  await writeFile(outputPath, markdown, 'utf8');
   console.log('wrote %s', outputPath);
 }
 

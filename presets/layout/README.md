@@ -6,12 +6,12 @@ Semantic API boundaries (`database/*`, `config/environment-boundaries`, `bun-par
 
 ## Rule map
 
-| Concern                                            | Config path                          | Engine                     | Rule / check id                                      |
-| -------------------------------------------------- | ------------------------------------ | -------------------------- | ---------------------------------------------------- |
-| Concern depth, forbidConcernPrefix, rootExceptions | `presetConfig.layout.placement`      | oxlint                     | `module-placement/module-placement`                  |
-| maxFilesPerDirectory, routeCompositionRoots        | `presetConfig.layout.placement`      | fallow list via `check.ts` | stderr prefix `layout/placement:`                    |
-| Test / spec / bench placement                      | `presetConfig.layout.testColocation` | fallow list via `check.ts` | stderr prefix `layout/test-colocation:`              |
-| Package import graph + root modules                | `presetConfig.layout.packages`       | oxlint                     | `packages/package-boundaries` (off until configured) |
+| Concern                                            | Config path                     | Engine                     | Rule / check id                                      |
+| -------------------------------------------------- | ------------------------------- | -------------------------- | ---------------------------------------------------- |
+| Concern depth, forbidConcernPrefix, rootExceptions | `presets.layout.placement`      | oxlint                     | `module-placement/module-placement`                  |
+| maxFilesPerDirectory, routeCompositionRoots        | `presets.layout.placement`      | fallow list via `check.ts` | stderr prefix `layout/placement:`                    |
+| Test / spec / bench placement                      | `presets.layout.testColocation` | fallow list via `check.ts` | stderr prefix `layout/test-colocation:`              |
+| Package import graph + root modules                | `presets.layout.packages`       | oxlint                     | `packages/package-boundaries` (off until configured) |
 
 Sections are independent. Enable `layout` and configure only the sections you need.
 
@@ -34,8 +34,6 @@ projects:
     entries:
       - app/routes.ts
     presets:
-      - layout
-    presetConfig:
       layout:
         placement:
           directories:
@@ -76,7 +74,7 @@ projects:
             - visual
 ```
 
-The example uses the supported preset-name list plus `presetConfig` syntax. The same sections can be placed directly under `presets.layout` using inline preset options. Replace `entries` with the project's real TypeScript or JavaScript runtime roots. Use the canonical `layout` preset name and its nested sections; the former `module-placement`, `test-colocation`, and `packages` preset aliases and flat layout options are no longer supported.
+Replace `entries` with the project's real TypeScript or JavaScript runtime roots. Use the canonical `layout` preset name and its nested sections; the former `module-placement`, `test-colocation`, and `packages` preset aliases and flat layout options are no longer supported.
 
 ### `placement`
 
@@ -101,8 +99,19 @@ Valid layout under each watched directory:
 
 | Policy           | Layout                                                                                                                     |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `application`    | All `*.test.ts` / `*.spec.ts` / `*.bench.ts` under `tests/`; helpers only under `tests/support/` or `tests/setup/`         |
+| `application`    | Tests under the configured directory (default `tests/`); helpers there only under `support/` or `setup/`                   |
 | `aqg-repository` | Owner tests under `system/tests/*`, `presets/*/tests`, `adapters/*/tests`, …; shared helpers under `system/tests/support/` |
+
+With `application`, use `directory` to keep tests inside a package. Use `allowedTestFiles` for exact exceptions, for example tests of repository scripts that live alongside those scripts. Both options take project-relative paths, not globs. Exceptions affect placement only; they do not exclude files from linting. These options are not supported by `aqg-repository`.
+
+```yaml
+presets:
+  layout:
+    testColocation:
+      policy: application
+      directory: cli/tests
+      allowedTestFiles: [bin/check-refs.test.ts]
+```
 
 ### `packages`
 

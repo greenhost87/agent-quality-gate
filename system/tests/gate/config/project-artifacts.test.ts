@@ -10,7 +10,6 @@ import {
 } from '#system/config/agent-quality-gate-home.ts';
 import {
   fallowConfigPathForProject,
-  oxlintConfigPathForProject,
   verifyFallowConfigPathForProject,
 } from '#system/config/project-artifacts.ts';
 import { setEnv } from '#system/gate/read-env/read-env.ts';
@@ -31,16 +30,13 @@ describe('Agent Quality Gate paths', () => {
     }
   });
 
-  it('keeps project artifacts rooted at the resolved project path', () => {
+  it('keeps Fallow artifacts rooted at the resolved project path', () => {
     const projectRoot = '/tmp/aqg-project-artifacts';
     expect(verifyFallowConfigPathForProject(projectRoot)).toBe(
       join(resolve(projectRoot), '.aqg', 'cache', 'fallow', 'verify.json'),
     );
     expect(fallowConfigPathForProject(projectRoot)).toMatch(
       /^\/tmp\/aqg-project-artifacts\/\.aqg\/fallow\/[^/]+\.json$/,
-    );
-    expect(oxlintConfigPathForProject(projectRoot)).toMatch(
-      /^\/tmp\/aqg-project-artifacts\/\.aqg\/oxlint\/[^/]+\.config\.ts$/,
     );
   });
 });

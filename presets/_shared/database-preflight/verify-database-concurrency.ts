@@ -1,4 +1,4 @@
-import { readProjectPackageJson } from 'agent-quality-gate/shared/verify';
+import { readProjectPackageJson } from 'agent-quality-gate/shared/preset';
 
 function commandInvokesBunTestConcurrent(command: string): boolean {
   for (const segment of command.split(/(?:&&|\|\||;)/u)) {

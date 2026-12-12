@@ -1,7 +1,14 @@
+import { projectOverrides } from './project-overrides.js';
+
+import type { PresetPolicy } from '#system/config/project-policy/project-policy.js';
 import type { EphemeralProjectConfigPaths } from './ephemeral-project-configs.js';
 import { readOxlintConfig } from '#system/config/verify-config-files/verify-config-files.js';
 import { packagedAssetsDirectory } from '#system/config/packaged-assets/packaged-assets.js';
-import { resolvePresetContract } from '#system/presets/preset-catalog.js';
+import {
+  isResolvablePresetName,
+  resolvePresetContract,
+  type BaselinePreset,
+} from '#system/presets/preset-catalog.js';
 import { runActivePresetPreflights } from '#system/presets/load-preset-check.js';
 import {
   applyPresetGateConfig,
@@ -22,6 +29,7 @@ import {
   formatIgnoreScriptsViolations,
   verifyPresetDependencies,
 } from '#system/presets/verify-preset-dependencies.js';
+import { readProjectPackageJson } from '#system/presets/read-project-package-json.js';
 import { verifyProjectDependenciesInstalled } from '../preflight/project-install.js';
 import {
   oxlintTypeAwareEnabled,
@@ -46,8 +54,9 @@ async function verifyPresetProjectPreconditions(
   contract: Awaited<ReturnType<typeof resolvePresetContract>>,
   presetConfig: Readonly<Record<string, object>>,
 ): Promise<VerifyResult | undefined> {
-  const dependencies = await verifyPresetDependencies(
-    projectRoot,
+  const packageJson = await readProjectPackageJson(projectRoot);
+  const dependencies = verifyPresetDependencies(
+    packageJson,
     contract.dependencies,
     contract.ignoreScripts,
   );
@@ -61,7 +70,7 @@ async function verifyPresetProjectPreconditions(
     return opaqueCheckResult(1, `verify: preset dependency check failed\n${details}\n`);
   }
 
-  const installPreflight = await verifyProjectDependenciesInstalled(projectRoot);
+  const installPreflight = verifyProjectDependenciesInstalled(projectRoot, packageJson);
   if (installPreflight !== undefined) {
     return installPreflight;
   }
@@ -104,10 +113,14 @@ export async function preparePresetChecks(
   presetNames: readonly string[],
   presetConfig: Readonly<Record<string, object>>,
   skipPresetProjectChecks = false,
+  baselinePreset?: BaselinePreset,
 ): Promise<PreparedPresetChecks | VerifyResult> {
+  if (typeof baselinePreset === 'string' && !isResolvablePresetName(baselinePreset)) {
+    return opaqueCheckResult(2, `verify: unknown baselinePreset "${baselinePreset}"\n`);
+  }
   let contract;
   try {
-    const resolvedContract = await resolvePresetContract(presetNames);
+    const resolvedContract = await resolvePresetContract(presetNames, baselinePreset);
     contract = {
       ...resolvedContract,
       files: await applyPresetManagedFileConfig(
@@ -159,8 +172,9 @@ export async function runPresetPreflight(
   presetNames: readonly string[],
   presetConfig: Readonly<Record<string, object>>,
   skipPresetProjectChecks: boolean,
-  _ephemeral: EphemeralProjectConfigPaths,
+  ephemeral: EphemeralProjectConfigPaths,
   groupOrderOptions: OxlintGroupOrderOptions = {},
+  policy: PresetPolicy = {},
 ): Promise<
   | {
       oxlintConfigPath: string;
@@ -172,30 +186,55 @@ export async function runPresetPreflight(
     }
   | VerifyResult
 > {
+  const requestedPresets =
+    policy.testRunner === 'jest'
+      ? [...presetNames, 'jest']
+      : policy.testRunner !== undefined
+        ? presetNames.filter((name) => name !== 'jest')
+        : presetNames;
   const prepared = await preparePresetChecks(
     projectRoot,
-    presetNames,
+    requestedPresets,
     presetConfig,
     skipPresetProjectChecks,
+    policy.baselinePreset,
   );
   if ('exitCode' in prepared) return prepared;
   const { contract } = prepared;
   const rules: Record<string, OxlintRuleSetting> = { ...contract.rules };
   const overrides = contract.overrides.map((override) => ({
+    ...override,
     files: [...override.files],
     rules: { ...override.rules },
   }));
-  await applyPresetGateConfig(rules, contract.activated, presetConfig, overrides);
+  const configError = await applyPresetGateConfig(
+    rules,
+    contract.activated,
+    presetConfig,
+    overrides,
+  );
+  if (configError) return opaqueCheckResult(2, configError);
+  const jestActive = contract.names.includes('jest');
+  if (jestActive && policy.testRunner === 'bun') {
+    return opaqueCheckResult(2, 'verify: the Jest preset cannot be active with testRunner: bun\n');
+  }
+  if (jestActive && contract.names.includes('baseline')) {
+    rules['aqg/no-production-test-substitution'] = 'off';
+  }
 
+  const projectRules = await projectOverrides(projectRoot, policy, contract, rules, overrides);
+  if ('exitCode' in projectRules) return projectRules;
+  const packagedOxlint = readOxlintConfig(PACKAGED_OXLINT_ASSETS_DIRECTORY);
   const oxlintConfigPath = await writeOxlintConfigForProject(
     projectRoot,
     PACKAGED_OXLINT_ASSETS_DIRECTORY,
     contract.plugins,
     rules,
     contract.nativePlugins,
-    overrides,
+    [...overrides, ...projectRules],
+    ephemeral.oxlintConfigPath,
+    packagedOxlint,
   );
-  const packagedOxlint = readOxlintConfig(PACKAGED_OXLINT_ASSETS_DIRECTORY);
   const typeAware = oxlintTypeAwareEnabled(packagedOxlint);
   const packagedLintRuleIds = [
     ...Object.keys(packagedOxlint.rules ?? {}),

@@ -11,6 +11,8 @@ const LOCAL_ENTRIES = [
   'presets/baseline/oxlint/rules/*.ts',
   'presets/baseline/gate-config.ts',
   'system/scripts/*/*.ts',
+  'system/distribution/cli.ts',
+  'system/distribution/standalone.ts',
   'system/config/*/*.ts',
   'system/gate/*/*.ts',
   'system/presets/*.ts',
@@ -18,6 +20,7 @@ const LOCAL_ENTRIES = [
   'system/oxlint/rule-bench/*.ts',
   'system/install/**/*.ts',
   'shared/tests/oxlint.ts',
+  'shared/preset.ts',
   'shared/verify.ts',
 ] as const;
 
@@ -52,12 +55,11 @@ const LOCAL_MODULE_PLACEMENT = {
 } as const;
 
 const LOCAL_IGNORE_PATTERNS = [
-  'adapters/claude/tests/.quality-fixtures/**',
   'system/tests/gate/**/fixtures/**',
-  'adapters/codex/tests/.quality-fixtures/**',
-  'adapters/cursor/tests/.quality-fixtures/**',
-  'adapters/pi/tests/.quality-fixtures/**',
   'system/configs/oxlint.config.ts',
+  'presets/**/*',
+  '!presets/baseline/oxlint/**',
+  '!presets/baseline/gate-config.ts',
   'system/tests/scripts/.quality-fixtures/**',
   'system/tests/**',
   'system/tests/gate/.quality-fixtures/**',
@@ -69,6 +71,30 @@ export function localVerifyRequest(): VerifyRequest {
     projectRoot: process.cwd(),
     entries: LOCAL_ENTRIES,
     ignorePatterns: LOCAL_IGNORE_PATTERNS,
+    lintOverrides: [
+      {
+        files: ['system/presets/modules/load-preset-module.ts'],
+        rules: { 'aqg/no-dynamic-import': 'off' },
+      },
+      { files: ['shared/**/*.ts'], rules: { 'eslint-js/no-restricted-syntax': 'off' } },
+      {
+        files: [
+          'system/presets/load-preset-check.ts',
+          'system/presets/load-preset-gate-config.ts',
+          '**/preset-runtime.ts',
+          'presets/baseline/gate-config.ts',
+        ],
+        rules: {
+          'eslint-js/no-restricted-syntax': [
+            'error',
+            {
+              selector: 'ExportNamedDeclaration[source], ExportAllDeclaration[source]',
+              message: 'Do not re-export from another module.',
+            },
+          ],
+        },
+      },
+    ],
     presets: LOCAL_PRESETS,
     skipPresetProjectChecks: true,
     presetConfig: {
@@ -80,8 +106,13 @@ export function localVerifyRequest(): VerifyRequest {
         },
         testColocation: { policy: 'aqg-repository' },
       },
-      baseline: { maxInlineParameterObjectMembers: 3 },
+      baseline: {
+        maxInlineParameterObjectMembers: 3,
+        // Runtime resources must exist before the CLI's module-level path resolution.
+        literalDynamicImportFiles: ['system/distribution/standalone.ts'],
+      },
     },
+    fallowDuplicateIgnores: ['presets/**/gate-config.ts'],
     fallowIgnoreDependencies: ['@testcontainers/postgresql', 'testcontainers', '@oxlint/plugins'],
     okLabel: 'repository',
   };

@@ -1,7 +1,7 @@
 import { type ESTree } from '@oxlint/plugins';
 import * as v from 'valibot';
 
-import { AstNodeSchema, forEachAstChildWithKey } from './ast-node-schema.ts';
+import { forEachAstChildWithKey, isLooseAstNode } from './ast-node-schema.ts';
 
 const TYPE_SUBTREE_KEYS = new Set(['typeAnnotation', 'returnType', 'typeParameters']);
 const EMPTY_NODES: readonly ESTree.Node[] = Object.freeze([]);
@@ -33,10 +33,6 @@ export function resetAstIndexBuildCount(): void {
 /** Drop the cached index on `program` so the next `astIndex` call rebuilds. */
 export function clearAstIndex(program: { type: 'Program' }): void {
   Reflect.deleteProperty(program, AST_INDEX_PROP);
-}
-
-function isProgramAstNode(value: unknown): value is ESTree.Node {
-  return v.is(AstNodeSchema, value);
 }
 
 const CachedAstIndexSchema = v.object({
@@ -112,7 +108,7 @@ export function astIndex(program: { type: 'Program' }): AstIndex {
   if (isCachedAstIndex(cached)) {
     return cached;
   }
-  if (!isProgramAstNode(program)) {
+  if (!isLooseAstNode(program)) {
     throw new Error('astIndex requires an AST Program');
   }
   const built = buildAstIndex(program);

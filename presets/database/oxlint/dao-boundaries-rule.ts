@@ -5,14 +5,14 @@ import {
   inspectDaoModuleShape,
   reportDaoProgramFlags,
   reportIllegalDaoConstruct,
-  requiresBroadDaoScan,
+  sourceMayContainDaoViolation,
 } from './dao-boundaries-inspect.ts';
 import {
-  collectFunctionBinding,
+  checkDaoReference,
+  type DaoOperationScan,
   inspectDaoOperationUsage,
-  programUsesDaoOperations,
+  prepareDaoOperationScan,
 } from './dao-operation-usage.ts';
-import type { FunctionBinding } from './dao-operation-usage.ts';
 import {
   collectSqlLocalNames,
   connectionFilePattern,
@@ -22,7 +22,6 @@ import {
   daoImplementationPattern,
   findImportedSpecifier,
   importSource,
-  isDatabaseLifecycleImport,
   isModuleScopeSqlUse,
   isUnsafeSqlMember,
   managedMigratePath,
@@ -46,6 +45,7 @@ import { isAstNode } from 'agent-quality-gate/shared/oxlint';
 function buildDaoScanFlags(context: Context): DaoScanFlags {
   const filename = normalizedFilename(context);
   const relativePath = projectPath(context);
+  const isTestFile = testFilePattern.test(filename);
   const databaseMarker = '/system/database/';
   const databaseFileIndex = filename.indexOf(databaseMarker);
   const isDatabaseFile = databaseFileIndex >= 0;
@@ -60,17 +60,22 @@ function buildDaoScanFlags(context: Context): DaoScanFlags {
     isManagedMigrate: relativePath === managedMigratePath,
     isManagedMigrateSatellite: managedMigrateSatellitePattern.test(relativePath),
     isDatabaseResultHelper: databaseResultHelperPattern.test(relativePath),
-    isTestFile: testFilePattern.test(filename),
-    isDaoFile: !testFilePattern.test(filename) && daoFilePattern.test(filename),
+    isTestFile,
+    isDaoFile: !isTestFile && daoFilePattern.test(filename),
     isProductionDaoImplementation:
-      isDatabaseFile &&
-      !testFilePattern.test(filename) &&
-      daoImplementationPattern.test(databaseRelativePath),
-    isTestDaoImplementation:
-      testFilePattern.test(filename) && daoImplementationPattern.test(filename),
+      isDatabaseFile && !isTestFile && daoImplementationPattern.test(databaseRelativePath),
+    isTestDaoImplementation: isTestFile && daoImplementationPattern.test(filename),
     hasValidDaoPlacement: validDaoPlacementPattern.test(databaseRelativePath),
     isMigrationPath: migrationPathPattern.test(relativePath),
   };
+}
+
+function mayHaveNestedImports(program: ESTree.Program): boolean {
+  return program.body.some((statement) => {
+    const declaration =
+      statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
+    return declaration?.type === 'TSModuleDeclaration';
+  });
 }
 
 export const daoBoundaries = defineRule({
@@ -126,9 +131,8 @@ export const daoBoundaries = defineRule({
       isMigrationPath: false,
     };
     let sqlLocalNames: ReadonlySet<string> = new Set();
-    let inspectOperationUsage = false;
+    let operationScan: DaoOperationScan | null = null;
     let broadScan = false;
-    let functionBindings: FunctionBinding[] = [];
 
     function parentOf(node: ESTree.Node): ESTree.Node | null {
       const ancestors = context.sourceCode.getAncestors(node);
@@ -140,7 +144,6 @@ export const daoBoundaries = defineRule({
       const source = importSource(node);
       const databaseAccessSpecifier = findImportedSpecifier(node, 'sql');
       const legacyDatabaseAccessSpecifier = findImportedSpecifier(node, 'getDatabase');
-      const isLifecycleImport = isDatabaseLifecycleImport(node);
       const databaseAccessIsInvalid =
         Boolean(databaseAccessSpecifier) && !flags.isProductionDaoImplementation;
 
@@ -168,7 +171,6 @@ export const daoBoundaries = defineRule({
         node,
         source,
         flags.isDatabaseFile,
-        isLifecycleImport,
         databaseAccessIsInvalid || Boolean(legacyDatabaseAccessSpecifier),
       );
       reportDaoImport(context, node, source, flags.isProductionDaoImplementation);
@@ -180,22 +182,6 @@ export const daoBoundaries = defineRule({
         isModuleScopeSqlUse(node, sqlLocalNames, parentOf)
       ) {
         context.report({ node, messageId: 'moduleScopeSql' });
-      }
-    }
-
-    function maybeCollectFunctionBinding(node: ESTree.Node): void {
-      if (!inspectOperationUsage) {
-        return;
-      }
-      const binding = collectFunctionBinding(context, node);
-      if (binding != null) {
-        functionBindings.push(binding);
-      }
-    }
-
-    function visitFunctionBindingCandidate(node: ESTree.Node): void {
-      if (broadScan) {
-        maybeCollectFunctionBinding(node);
       }
     }
 
@@ -214,16 +200,33 @@ export const daoBoundaries = defineRule({
 
     return {
       before() {
+        operationScan = null;
         flags = buildDaoScanFlags(context);
+        reportDaoProgramFlags(context, flags);
+        const source = context.sourceCode.text;
+        broadScan = flags.isDatabaseFile || sourceMayContainDaoViolation(source);
+        // Escapes can hide module paths and imported identifiers from text checks.
+        const mayUseDao = source.includes('.dao') || source.includes('\\');
+        if (!broadScan && !mayUseDao && !/pg|database\/connection|sql|getDatabase/u.test(source)) {
+          return false;
+        }
         const program = context.sourceCode.ast;
-        sqlLocalNames = collectSqlLocalNames(program);
-        inspectOperationUsage = programUsesDaoOperations(program);
-        broadScan = requiresBroadDaoScan(context, flags, inspectOperationUsage);
-        functionBindings = [];
+        if (mayUseDao) operationScan = prepareDaoOperationScan(program);
+        broadScan ||= operationScan !== null;
+        if (!broadScan && !mayHaveNestedImports(program)) {
+          for (const statement of program.body) {
+            if (statement.type === 'ImportDeclaration') inspectImportDeclaration(statement);
+          }
+          return false;
+        }
+        if (broadScan) sqlLocalNames = collectSqlLocalNames(program);
         return undefined;
       },
-      Program(node) {
-        reportDaoProgramFlags(context, node, flags);
+      Identifier(node) {
+        if (operationScan) checkDaoReference(operationScan, node);
+      },
+      JSXIdentifier(node) {
+        if (operationScan) checkDaoReference(operationScan, node);
       },
       ImportDeclaration(node) {
         inspectImportDeclaration(node);
@@ -272,9 +275,6 @@ export const daoBoundaries = defineRule({
         }
         inspectDaoModuleShape(context, node, flags);
       },
-      FunctionDeclaration(node) {
-        visitFunctionBindingCandidate(node);
-      },
       Literal(node) {
         visitSqlDdlCandidate(node);
       },
@@ -314,12 +314,9 @@ export const daoBoundaries = defineRule({
       TemplateElement(node) {
         visitSqlDdlCandidate(node);
       },
-      VariableDeclarator(node) {
-        visitFunctionBindingCandidate(node);
-      },
       after() {
-        if (inspectOperationUsage) {
-          inspectDaoOperationUsage(context, context.sourceCode.ast, functionBindings);
+        if (operationScan) {
+          inspectDaoOperationUsage(context, context.sourceCode.ast, operationScan);
         }
       },
     };

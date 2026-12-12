@@ -1,0 +1,32 @@
+name: Agent Quality Gate
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: npm ci --ignore-scripts
+      - name: Check all diagnostic groups
+        env:
+          AGENT_QUALITY_GATE_HOME: ${{ runner.temp }}/aqg-home
+          AQG_VERSION: '3.0.0'
+          AQG_SHA256: ${{ vars.AQG_LINUX_X64_SHA256 }}
+        run: |
+          set -euo pipefail
+          binary="$RUNNER_TEMP/aqg"
+          curl -fsSL "https://github.com/greenhost87/agent-quality-gate/releases/download/v$AQG_VERSION/aqg-$AQG_VERSION-linux-x64" -o "$binary"
+          [[ "$AQG_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$AQG_SHA256" "$binary" | sha256sum --check
+          chmod +x "$binary"
+          mkdir -p "$AGENT_QUALITY_GATE_HOME"
+          "$binary" extract "$AGENT_QUALITY_GATE_HOME/install"
+          jq -n --arg root "$GITHUB_WORKSPACE" '{projects:[{root:$root,entries:["src/index.ts"]}]}' > "$AGENT_QUALITY_GATE_HOME/config.yaml"
+          code=0
+          "$binary" audit --json > "$RUNNER_TEMP/aqg.json" || code=$?
+          jq -r '.status, .message' "$RUNNER_TEMP/aqg.json"
+          jq -r '"### AQG · " + .status + "\nFindings " + (.diagnostics | length | tostring)' "$RUNNER_TEMP/aqg.json" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"

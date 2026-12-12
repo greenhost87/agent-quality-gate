@@ -21,12 +21,9 @@
     "dist/**",
     "node_modules/**",
     ".codex/**",
-    "presets/**/*",
-    "!presets/baseline/oxlint/**",
-    "!presets/baseline/gate-config.ts",
     "tmp/**"
   ],
-  "ignoreDependencies": ["@oxlint/plugins"],
+  "ignoreDependencies": [],
   "ignoreExports": [],
   "duplicates": {
     "mode": "mild",
@@ -34,13 +31,7 @@
     "minTokens": 30,
     "minLines": 3,
     "threshold": 0.1,
-    "ignore": [
-      "**/*.lock",
-      "**/*.min.js",
-      "presets/**/gate-config.ts",
-      "system/presets/load-preset-check.ts",
-      "system/presets/load-preset-gate-config.ts"
-    ]
+    "ignore": ["**/*.lock", "**/*.min.js"]
   },
   "health": {
     "maxCyclomatic": 20,

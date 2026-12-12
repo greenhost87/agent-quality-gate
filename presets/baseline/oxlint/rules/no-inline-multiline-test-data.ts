@@ -1,12 +1,40 @@
-import { defineRule, type ESTree } from '@oxlint/plugins';
+import { relative, isAbsolute } from 'node:path';
+import * as v from 'valibot';
+import { defineRule, type Context, type ESTree, type Options } from '@oxlint/plugins';
 
-import { isAstNode } from 'agent-quality-gate/shared/oxlint';
+import { createOptionsRefCache, isAstNode } from 'agent-quality-gate/shared/oxlint';
 
 const DIAGNOSTIC =
   'Do not embed multi-line test data. Store it in a fixture file and load it in the test.';
 
+export const testFileOptions = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    testDirectories: { type: 'array', items: { type: 'string' } },
+    vitest: { type: 'boolean' },
+  },
+} as const;
+const TestDirectoriesSchema = v.object({ testDirectories: v.array(v.string()) });
+
+export function createTestContextFilter(context: Context) {
+  const directories = createOptionsRefCache((options: Readonly<Options>) => {
+    const parsed = v.safeParse(TestDirectoriesSchema, options[0]);
+    return parsed.success ? parsed.output.testDirectories.map((dir) => dir + '/') : [];
+  });
+  return () => {
+    const path = isAbsolute(context.filename)
+      ? relative(context.cwd, context.filename)
+      : context.filename;
+    return (
+      isRecognizedTestFile(path) ||
+      directories.get(context.options).some((prefix) => path.startsWith(prefix))
+    );
+  };
+}
+
 const TEST_PATH_SEGMENT = /(?:^|\/)(?:test|tests|spec|specs|__tests__|e2e)(?:\/|$)/;
-const TEST_FILENAME = /\.(?:test|spec)\.[^/]+$/;
+const TEST_FILENAME = /\.(?:test|spec|pw)\.[^/]+$/;
 
 export function isRecognizedTestFile(filename: string): boolean {
   const normalized = filename.replaceAll('\\', '/');
@@ -191,12 +219,13 @@ function reportEmbeddedData(
 export default defineRule({
   meta: {
     type: 'problem',
-    schema: [],
+    schema: [testFileOptions],
     messages: {
       inlineData: DIAGNOSTIC,
     },
   },
   createOnce(context) {
+    const isTestContext = createTestContextFilter(context);
     function parentOf(node: ESTree.Node): ESTree.Node | null {
       const ancestors = context.sourceCode.getAncestors(node);
       const parent: unknown = ancestors[ancestors.length - 1];
@@ -205,7 +234,7 @@ export default defineRule({
 
     return {
       before() {
-        if (!isRecognizedTestFile(context.filename)) {
+        if (!isTestContext()) {
           return false;
         }
         return undefined;

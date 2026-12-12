@@ -45,8 +45,6 @@ const ContextSchema = v.pipe(
     config: v.object({ entry: v.array(v.string()), ignoreDependencies: v.array(v.string()) }),
     managedFilePaths: v.array(v.string()),
     hasFallowCheckSection: v.boolean(),
-    hasFallowUiCoverage: v.boolean(),
-    hasFallowUiAudit: v.boolean(),
   }),
 );
 
@@ -95,12 +93,10 @@ test('preset receives effective config and exact managed paths; successful hints
   expect(context.managedFilePaths).toContain('system/database/migrate.ts');
   expect(context.managedFilePaths.every((path) => !path.startsWith('/'))).toBe(true);
   expect(context.hasFallowCheckSection).toBe(true);
-  expect(context.hasFallowUiCoverage).toBe(true);
-  expect(context.hasFallowUiAudit).toBe(true);
   expect(result.hints).toEqual([{ kind: 'builtin', id: 'avoid-micro-splits' }]);
 });
 
-test('a rejected preset waits for another preset before ephemeral config cleanup', async () => {
+test('a rejected preset waits for the other preset and preserves its files', async () => {
   const projectRoot = await createTypeScriptProject('clean-function/src/index.ts');
   await install('held-check');
   await install('reject-check');
@@ -137,7 +133,7 @@ test('a rejected preset waits for another preset before ephemeral config cleanup
     expect(String(outcome.reason)).toContain('preset rejected');
     expect(existsSync(join(projectRoot, 'finished'))).toBe(true);
     expect(existsSync(config)).toBe(true);
-    expect(existsSync(join(projectRoot, '.aqg/fallow/preset-scratch.json'))).toBe(false);
+    expect(await readFile(join(projectRoot, '.aqg/fallow/preset-scratch.json'), 'utf8')).toBe('{}');
   } finally {
     await writeFile(join(projectRoot, 'release'), '');
     await verification;

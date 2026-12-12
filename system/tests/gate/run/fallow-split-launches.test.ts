@@ -1,22 +1,13 @@
-import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import * as v from 'valibot';
 
-import { agentQualityGateHome } from '#system/config/agent-quality-gate-home.ts';
 import {
   checkResultFromFallowDupesToolRun,
   combinedDupesSectionFromToolRun,
 } from '#system/gate/run/fallow/split-diagnostics.ts';
-import {
-  fallowCacheConfigEntry,
-  isCustomFallowExecutable,
-} from '#system/gate/run/verify-tool-run.ts';
 import { getOptionalEnv, setEnv } from '#system/gate/read-env/read-env.ts';
 import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.ts';
-import {
-  runCleanProjectVerify,
-  useExecuteVerifyProjects,
-} from '#system/tests/support/execute-verify-fixture.ts';
+import { useExecuteVerifyProjects } from '#system/tests/support/execute-verify-fixture.ts';
 import {
   emptyToolResult,
   fallowPhase,
@@ -27,7 +18,7 @@ import {
 
 useIsolatedAgentQualityGateHome();
 const projects = useExecuteVerifyProjects();
-const { createTypeScriptProject, runVerifyWithLauncher } = projects;
+const { sharedCleanProject, runVerifyWithLauncher } = projects;
 
 function raw(stdout: string, exitCode: number) {
   return { exitCode, stdout, stderr: '' };
@@ -138,60 +129,8 @@ describe('split fallow launches', () => {
     expect(result.exitCode).toBe(2);
   });
 
-  test('cache config entry exists only for the custom fork', () => {
-    const home = agentQualityGateHome();
-    const customBin = join(home, 'fallow-custom', 'bin', 'fallow');
-    const previousFallowPath = getOptionalEnv('FALLOW_PATH');
-    try {
-      setEnv('FALLOW_PATH', customBin);
-      expect(isCustomFallowExecutable()).toBe(true);
-      expect(fallowCacheConfigEntry('/tmp/combined')).toEqual({
-        cache: { dir: '/tmp/combined' },
-      });
-      setEnv('FALLOW_PATH', join(home, 'fallow-packaged', 'bin', 'fallow'));
-      expect(isCustomFallowExecutable()).toBe(false);
-      expect(fallowCacheConfigEntry('/tmp/combined')).toEqual({});
-      expect(fallowCacheConfigEntry(undefined)).toEqual({});
-    } finally {
-      setEnv('FALLOW_PATH', previousFallowPath);
-    }
-  });
-
-  test('first launch never requests an unsupported ui skip', async () => {
-    const home = agentQualityGateHome();
-    const previousFallowPath = getOptionalEnv('FALLOW_PATH');
-    try {
-      for (const fallowPath of [
-        join(home, 'fallow-custom', 'bin', 'fallow'),
-        join(home, 'fallow-packaged', 'bin', 'fallow'),
-      ] as const) {
-        setEnv('FALLOW_PATH', fallowPath);
-        const fallowArgv: string[][] = [];
-        const { result } = await runCleanProjectVerify(
-          projects,
-          stubVerifyTools({
-            fallow: recordingFallowRunner(fallowArgv),
-          }),
-        );
-        expect(result.exitCode).toBe(0);
-        const combinedArgs = fallowArgv[0] ?? [];
-        expect(fallowPhase(combinedArgs)).toBe('combined');
-        const skips: string[] = [];
-        for (let index = 0; index < combinedArgs.length; index += 1) {
-          if (combinedArgs[index] === '--skip') {
-            skips.push(combinedArgs[index + 1] ?? '');
-          }
-        }
-        expect(skips.includes('dupes')).toBe(true);
-        expect(skips.includes('ui')).toBe(false);
-      }
-    } finally {
-      setEnv('FALLOW_PATH', previousFallowPath);
-    }
-  });
-
-  test('dupes launch uses an unscoped cache config', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+  test('runs duplicate detection separately with an unscoped cache config', async () => {
+    const cwd = await sharedCleanProject();
     const fallowArgv: string[][] = [];
     const secondConfigs: Array<{
       production: unknown;
@@ -227,23 +166,27 @@ describe('split fallow launches', () => {
     );
     expect(result.exitCode).toBe(0);
     expect(fallowArgv.map((args) => fallowPhase(args))).toEqual(['combined', 'dupes']);
-    // One stacked run serves both consumers: test-copies scope
-    // (`production: false`, default duplicate ignores off) on the `dupes`
-    // cache (the custom fork takes it via `cache.dir`, the packaged binary
-    // via `FALLOW_CACHE_DIR`).
+    const [combined = [], dupes = []] = fallowArgv;
+    expect(combined).toContain('--fail-on-issues');
+    expect(combined).not.toContain('dead-code');
+    expect(combined).not.toContain('health');
+    expect(
+      combined.flatMap((arg, index) => (arg === '--skip' ? [combined[index + 1]] : [])),
+    ).toEqual(['dupes']);
+    expect(dupes.flatMap((arg, index) => (arg === '--only' ? [dupes[index + 1]] : []))).toEqual([
+      'dupes',
+    ]);
     expect(secondConfigs).toEqual([
       {
         production: false,
-        cacheDir: isCustomFallowExecutable()
-          ? join(cwd, '.aqg', 'cache', 'fallow', 'dupes')
-          : undefined,
+        cacheDir: undefined,
         ignoreDefaults: false,
       },
     ]);
   });
 
   test('hygiene merges the dupes launch findings', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+    const cwd = await sharedCleanProject();
     const result = await runVerifyWithLauncher(
       cwd,
       stubVerifyTools({

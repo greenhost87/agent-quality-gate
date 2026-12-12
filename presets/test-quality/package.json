@@ -1,0 +1,12 @@
+{
+  "name": "@agent-quality-gate/preset-test-quality",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fmt": "oxfmt",
+    "test": "bun ../../system/scripts/self-test/run-preset-tests.ts tests",
+    "verify": "tsc -p tsconfig.json --noEmit"
+  },
+  "packageManager": "bun@1.4.5"
+}

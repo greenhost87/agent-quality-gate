@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.ts';
 import { readTextFile, writeTextFile } from '#system/process/files/files.ts';
 
 import { describe, expect, it } from 'bun:test';
@@ -15,8 +16,9 @@ import {
   FIXTURES_ROOT,
   baseFollowUp,
   diagnosticsFromHintFixture,
-  makeTempDirectory,
 } from './quality-gate-follow-up-support.js';
+
+const { makeTempDirectory } = useTrackedTempDirectories();
 
 describe('decideFollowUp', () => {
   it('returns none when there is no follow-up message', () => {
@@ -74,6 +76,7 @@ async function runHintFixture(
 ): Promise<string | undefined> {
   return await followUpForSettledResult({
     kind: 'ran',
+    agentRunLogs: false,
     projectRoot,
     result: {
       exitCode: 1,
@@ -169,6 +172,7 @@ describe.serial('followUpForSettledResult hints', () => {
       ].join('\n');
       const message = await followUpForSettledResult({
         kind: 'ran',
+        agentRunLogs: false,
         projectRoot,
         result: {
           exitCode: 1,
@@ -243,6 +247,7 @@ describe.serial('followUpForSettledResult hints', () => {
     const projectRoot = await makeTempDirectory('aqg-follow-up-order-');
     const message = await followUpForSettledResult({
       kind: 'ran',
+      agentRunLogs: false,
       projectRoot,
       result: {
         exitCode: 1,

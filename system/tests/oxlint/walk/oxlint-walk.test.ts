@@ -133,6 +133,17 @@ describe('agent-quality-gate/oxlint-walk', () => {
     expect(isAstNode(program)).toBe(true);
     expect(isAstNode(null)).toBe(false);
     expect(isAstNode('Program')).toBe(false);
+    expect(isAstNode({ type: 42 })).toBe(false);
+  });
+
+  it('does not read unrelated properties when checking a node', () => {
+    const node = {
+      type: 'Identifier',
+      get parent() {
+        throw new Error('unexpected parent lookup');
+      },
+    };
+    expect(isAstNode(node)).toBe(true);
   });
 
   it('unwrapExpression strips TS, paren, and ChainExpression wrappers', () => {

@@ -56,6 +56,41 @@ describe('layout gate-config', () => {
     });
   });
 
+  it('parses an application test directory and exact exceptions', () => {
+    const testColocation = {
+      policy: 'application',
+      directory: 'cli/tests',
+      allowedTestFiles: ['bin/check-refs.test.ts'],
+    } as const;
+    expect(parsePresetConfig({ testColocation })).toEqual({ testColocation });
+  });
+
+  it.each(['', '/cli/tests', 'C:/cli/tests', 'cli/../tests', 'cli/*'])(
+    'rejects a non-project-relative or non-exact test directory: %s',
+    (directory) => {
+      expect(parsePresetConfig({ testColocation: { policy: 'application', directory } })).toEqual({
+        testColocationInvalid: true,
+      });
+    },
+  );
+
+  it.each(['bin/*.test.ts', '../outside.test.ts', 'bin/helper.ts'])(
+    'rejects a test exception that is not an exact project-relative test file: %s',
+    (path) => {
+      const testColocation = { policy: 'application', allowedTestFiles: [path] };
+      expect(parsePresetConfig({ testColocation })).toEqual({ testColocationInvalid: true });
+    },
+  );
+
+  it('rejects a malformed section or application options on the AQG policy', () => {
+    expect(parsePresetConfig({ testColocation: 'application' })).toEqual({
+      testColocationInvalid: true,
+    });
+    expect(
+      parsePresetConfig({ testColocation: { policy: 'aqg-repository', directory: 'cli/tests' } }),
+    ).toEqual({ testColocationInvalid: true });
+  });
+
   it('enables packages/package-boundaries when packages section is present', () => {
     const rules: Record<string, OxlintRuleSetting> = {
       'packages/package-boundaries': { severity: 'off', phase: 'boundaries' },

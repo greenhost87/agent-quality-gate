@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "incremental": true,
+    "tsBuildInfoFile": ".aqg/cache/tsc/verify.tsbuildinfo",
+    "target": "ES2024",
+    "module": "Preserve",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": ["bun"]
+  },
+  "include": ["*.ts", "examples/**/*.ts", "oxlint/**/*.ts", "system/**/*.ts", "tests/**/*.ts"]
+}

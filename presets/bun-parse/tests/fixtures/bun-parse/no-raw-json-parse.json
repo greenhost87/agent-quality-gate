@@ -1,0 +1,14 @@
+{
+  "categories": {
+    "correctness": "off"
+  },
+  "jsPlugins": [
+    {
+      "name": "bun-parse",
+      "specifier": "../../../oxlint/index.ts"
+    }
+  ],
+  "rules": {
+    "bun-parse/no-raw-json-parse": "error"
+  }
+}

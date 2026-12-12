@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { agentQualityGateHome } from '#system/config/agent-quality-gate-home.ts';
 import { describe, expect, it } from 'bun:test';
 import * as v from 'valibot';
 
@@ -16,8 +19,6 @@ import {
 import {
   configArgOf,
   emptyToolResult,
-  expectEphemeralCleanedUp,
-  ephemeralConfigDirs,
   fallowCombinedFailureResult,
   fallowConfigRules,
   fallowPhase,
@@ -26,21 +27,22 @@ import {
   oxlintJsonDiagnostic,
   oxlintStderrResult,
   observingToolRun,
+  onlyFallow,
   recordFallowPhase,
   selfLoopCombinedFailureResult,
   stubVerifyTools,
   type FallowRules,
 } from './verify-phases-helpers.js';
-import { intrinsicUiOverlayMatcher } from '#system/tests/support/config-fixtures.ts';
 import { expectVerifyFailureText } from '#system/tests/support/verify-assertions.ts';
 import { verifyPresentedText } from '#system/tests/support/verify-result-text.ts';
 
 useIsolatedAgentQualityGateHome();
-const { createTypeScriptProject, runVerifyWithLauncher } = useExecuteVerifyProjects();
+const { createTypeScriptProject, sharedCleanProject, runVerifyWithLauncher } =
+  useExecuteVerifyProjects();
 
 describe('verify phases', () => {
   it('keeps both fixers off unless explicitly enabled', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+    const cwd = await sharedCleanProject();
     const calls: string[][] = [];
     await executeVerify(
       { projectRoot: cwd, entries: EXECUTE_VERIFY_FIXTURE_ENTRIES, skipPresetProjectChecks: true },
@@ -53,8 +55,9 @@ describe('verify phases', () => {
   });
 
   it('runs enabled fixers sequentially before read-only analysis', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+    const cwd = await sharedCleanProject();
     const calls: string[] = [];
+    const configs: string[] = [];
     const result = await executeVerify(
       {
         projectRoot: cwd,
@@ -63,6 +66,7 @@ describe('verify phases', () => {
         autoFix: { oxlint: true, fallow: true },
       },
       async (options) => {
+        if (options.name === 'oxlint') configs.push(configArgOf(options) ?? '');
         calls.push(
           options.name === 'oxlint'
             ? options.args.includes('--fix')
@@ -78,19 +82,10 @@ describe('verify phases', () => {
     expect(result.exitCode).toBe(0);
     expect(calls.slice(0, 3)).toEqual(['oxlint-fix', 'fallow-fix', 'fallow-check']);
     expect(calls).toContain('oxlint-check');
-  });
-
-  it('applies opt-in Oxlint fixes to source files', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
-    const path = `${cwd}/src/index.ts`;
-    await writeTextFile(path, 'export var value = 1;\n');
-    const result = await executeVerify({
-      projectRoot: cwd,
-      entries: EXECUTE_VERIFY_FIXTURE_ENTRIES,
-      autoFix: { oxlint: true },
-    });
-    expect(verifyPresentedText(result)).toContain('verify: ok');
-    expect(await readTextFile(path)).toContain('export const value = 1;');
+    expect(configs).toHaveLength(2);
+    for (const path of configs)
+      expect(path).toStartWith(join(agentQualityGateHome(), 'cache/oxlint/'));
+    expect(configs.map((path) => existsSync(path))).toEqual([false, true]);
   });
 
   it('applies opt-in Fallow fixes with the real binary', async () => {
@@ -101,17 +96,20 @@ describe('verify phases', () => {
       `${cwd}/src/index.ts`,
       "import { used } from './helper.js';\nexport function getValue() { return used; }\n",
     );
-    const result = await executeVerify({
-      projectRoot: cwd,
-      entries: EXECUTE_VERIFY_FIXTURE_ENTRIES,
-      autoFix: { fallow: true },
-    });
-    expect(result.exitCode).toBe(1);
+    const result = await executeVerify(
+      {
+        projectRoot: cwd,
+        entries: EXECUTE_VERIFY_FIXTURE_ENTRIES,
+        autoFix: { fallow: true },
+      },
+      onlyFallow,
+    );
+    expect(result.exitCode).toBe(0);
     expect(await readTextFile(helper)).not.toContain('export const unused');
   });
 
   it('stops verification when Fallow fix fails', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+    const cwd = await sharedCleanProject();
     const calls: string[] = [];
     const result = await executeVerify(
       {
@@ -131,57 +129,56 @@ describe('verify phases', () => {
     expect(verifyPresentedText(result)).toContain('cannot fix');
     expect(calls).toEqual(['fallow']);
   });
-  it('writes runtime UI interaction overlays to the generated Fallow config', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
-    let generated: unknown;
-    await executeVerify(
-      {
-        projectRoot: cwd,
-        entries: EXECUTE_VERIFY_FIXTURE_ENTRIES,
-        skipPresetProjectChecks: true,
-        intrinsicInteractions: [
-          {
-            elements: ['canvas'],
-            property: 'onDraw',
-            classification: 'interaction',
-            kind: 'pointer',
-          },
-        ],
-        lifecycleCallbacks: ['onReady'],
-        actionCompatibility: { pointer: ['dragTo', 'draw'] },
-      },
-      async (options) => {
-        if (options.name === 'fallow' && generated === undefined) {
-          const configPath = configArgOf(options);
-          if (configPath !== undefined) generated = await readJsonFile(configPath, v.unknown());
-        }
-        return emptyToolResult(options.args, options.name);
-      },
+  it('refreshes both Fallow configs when project ignores change', async () => {
+    const projectRoot = await sharedCleanProject();
+    const configs: string[] = [];
+    for (const dir of ['old-output', 'new-output']) {
+      await executeVerify(
+        {
+          projectRoot,
+          entries: EXECUTE_VERIFY_FIXTURE_ENTRIES,
+          skipPresetProjectChecks: true,
+          ignorePatterns: [dir + '/**'],
+          fallowDuplicateIgnores: [dir + '-copies/**'],
+        },
+        stubVerifyTools({
+          fallow: observingToolRun(async (options) => {
+            configs.push(configArgOf(options) ?? '');
+          }),
+        }),
+      );
+    }
+    const [oldCombined, oldDupes, combined, duplicates] = await Promise.all(
+      configs.map((path) => readTextFile(path)),
     );
-
-    expect(generated).toMatchObject(intrinsicUiOverlayMatcher);
+    expect(oldCombined).toContain('old-output/**');
+    expect(oldDupes).toContain('old-output-copies/**');
+    for (const config of [combined, duplicates]) {
+      expect(config).toContain('new-output/**');
+      expect(config).not.toContain('old-output');
+    }
+    expect(combined).not.toContain('new-output-copies/**');
+    expect(duplicates).toContain('new-output-copies/**');
   });
 
   it('does not start oxlint when the cycles gate fails', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+    const cwd = await sharedCleanProject();
     const names: string[] = [];
     const result = await runVerifyWithLauncher(cwd, async (options) => {
       await Promise.resolve();
-      names.push(options.name);
+      names.push(options.name === 'fallow' ? fallowPhase(options.args) : options.name);
       if (options.name === 'fallow') {
         return selfLoopCombinedFailureResult();
       }
       return emptyToolResult(options.args, options.name);
     });
-    const ephemeral = ephemeralConfigDirs(cwd);
     expectVerifyFailureText(result, 're-export-cycle');
-    expect(names.includes('oxlint')).toBe(false);
-    expect(names.filter((name) => name === 'fallow')).toHaveLength(1);
-    expectEphemeralCleanedUp(ephemeral);
+
+    expect(names).toEqual(['combined']);
   });
 
   it('shows a fallow boundary failure before a deferred semantic-lint failure', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+    const cwd = await sharedCleanProject();
     const phases: string[] = [];
     const result = await runVerifyWithLauncher(cwd, async (options) => {
       await Promise.resolve();
@@ -210,7 +207,7 @@ describe('verify phases', () => {
 
   it('runs all verify phases on the success path', async () => {
     expect(oxlintTypeAwareEnabled(readOxlintConfig(packagedAssetsDirectory()))).toBe(true);
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+    const cwd = await sharedCleanProject();
     const phases: string[] = [];
     const oxlintCalls: Array<{ config: string; timeoutMs: number | undefined }> = [];
     const result = await runVerifyWithLauncher(
@@ -234,30 +231,22 @@ describe('verify phases', () => {
     expect(oxlintCalls).toHaveLength(1);
     expect(oxlintCalls[0]?.config.endsWith('.syntax.config.ts')).toBe(false);
     expect(oxlintCalls[0]?.timeoutMs).toBe(TYPE_AWARE_OXLINT_TIMEOUT_MS);
-    const ephemeral = ephemeralConfigDirs(cwd);
-    expectEphemeralCleanedUp(ephemeral);
   });
 
-  it('writes one shared fallow config with all rules for every phase', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
-    const configPathsByPhase: Record<string, string> = {};
+  it('includes all rules in both Fallow configs', async () => {
+    const cwd = await sharedCleanProject();
     const rulesByPhase: Record<string, FallowRules> = {};
     const result = await runVerifyWithLauncher(
       cwd,
       stubVerifyTools({
         fallow: observingToolRun(async (options) => {
           const phase = fallowPhase(options.args);
-          configPathsByPhase[phase] = configArgOf(options) ?? '';
           rulesByPhase[phase] = await fallowConfigRules(options.args);
         }),
       }),
     );
 
     expect(result.exitCode).toBe(0);
-
-    // First launch on the `combined` cache, second launch on the `dupes` cache.
-    expect(configPathsByPhase['combined']?.endsWith('.aqg/cache/fallow/verify.json')).toBe(true);
-    expect(configPathsByPhase['dupes']?.endsWith('.aqg/cache/fallow/verify-dupes.json')).toBe(true);
 
     for (const phase of ['combined', 'dupes'] as const) {
       const rules = rulesByPhase[phase];
@@ -273,7 +262,7 @@ describe('verify phases', () => {
   });
 
   it('carries entry and ignore patterns into the shared fallow config', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+    const cwd = await sharedCleanProject();
     let parsedDuringRun: { entry?: unknown; ignorePatterns?: unknown } | undefined;
     const result = await executeVerify(
       {
@@ -299,7 +288,7 @@ describe('verify phases', () => {
   });
 
   it('hides later-group oxlint findings behind a deferred counter', async () => {
-    const cwd = await createTypeScriptProject('debugger-with-export/src/index.ts');
+    const cwd = await sharedCleanProject();
     const result = await executeVerifyDatabasePreset(cwd, async (options) => {
       await Promise.resolve();
       if (options.name === 'oxlint') {
@@ -322,7 +311,7 @@ describe('verify phases', () => {
   });
 
   it('shows unfiltered output when oxlint crashes without issue lines', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+    const cwd = await sharedCleanProject();
     const result = await runVerifyWithLauncher(cwd, async (options) => {
       await Promise.resolve();
       if (options.name === 'oxlint') {

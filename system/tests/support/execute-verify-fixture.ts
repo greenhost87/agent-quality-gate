@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import { afterEach } from 'bun:test';
+import { afterAll, afterEach } from 'bun:test';
 
 import {
   executeVerify,
@@ -40,20 +40,8 @@ export async function executeVerifyDatabasePreset(
   );
 }
 
-/** Run executeVerify on the default `src/index.ts` entry with optional overrides. */
-export async function executeVerifySrcIndex(
-  projectRoot: string,
-  overrides: { ignorePatterns?: readonly string[] } = {},
-): Promise<VerifyResult> {
-  return await executeVerify({
-    projectRoot,
-    entries: [...EXECUTE_VERIFY_FIXTURE_ENTRIES],
-    ...overrides,
-  });
-}
-
 export type ExecuteVerifyProjectBundle = {
-  createTypeScriptProject: (indexFixture: string) => Promise<string>;
+  sharedCleanProject: () => Promise<string>;
   runVerifyWithLauncher: (cwd: string, run: ToolRunner) => Promise<VerifyResult>;
 };
 
@@ -62,15 +50,15 @@ export async function runCleanProjectVerify(
   projects: ExecuteVerifyProjectBundle,
   run: ToolRunner,
 ): Promise<{ cwd: string; result: VerifyResult }> {
-  const cwd = await projects.createTypeScriptProject('clean-function/src/index.ts');
+  const cwd = await projects.sharedCleanProject();
   const result = await projects.runVerifyWithLauncher(cwd, run);
   return { cwd, result };
 }
 
 export function useExecuteVerifyProjects(): {
   createTypeScriptProject: (indexFixture: string) => Promise<string>;
+  sharedCleanProject: () => Promise<string>;
   makeTempDirectory: (prefix: string) => Promise<string>;
-  runVerify: (cwd: string, entries?: readonly string[]) => Promise<VerifyResult>;
   runVerifyWithLauncher: (cwd: string, run: ToolRunner) => Promise<VerifyResult>;
   initializeGitRepository: (cwd: string) => Promise<void>;
   runCommand: (
@@ -89,22 +77,24 @@ export function useExecuteVerifyProjects(): {
     return await makeTrackedTempDirectory(tempDirectories, prefix);
   }
 
-  async function createTypeScriptProject(indexFixture: string): Promise<string> {
+  const sharedDirectories: string[] = [];
+  afterAll(() => removeTrackedTempDirectories(sharedDirectories));
+  let clean: Promise<string> | undefined;
+
+  // Only for cases that leave the source tree unchanged. AQG owns the generated configs.
+  function sharedCleanProject(): Promise<string> {
+    return (clean ??= createTypeScriptProject('clean-function/src/index.ts', sharedDirectories));
+  }
+
+  async function createTypeScriptProject(
+    indexFixture: string,
+    directories = tempDirectories,
+  ): Promise<string> {
     const source = await readFixture(EXECUTE_VERIFY_FIXTURES_ROOT, indexFixture);
-    const cwd = await makeTempDirectory('quality-gate-project-');
+    const cwd = await makeTrackedTempDirectory(directories, 'quality-gate-project-');
     await writeNodeNextProjectScaffold(cwd, 'quality-gate-fixture');
     await writeTextFile(join(cwd, 'src', 'index.ts'), source);
     return cwd;
-  }
-
-  async function runVerify(
-    cwd: string,
-    entries: readonly string[] = EXECUTE_VERIFY_FIXTURE_ENTRIES,
-  ): Promise<VerifyResult> {
-    return await executeVerify({
-      projectRoot: cwd,
-      entries,
-    });
   }
 
   async function runVerifyWithLauncher(cwd: string, run: ToolRunner): Promise<VerifyResult> {
@@ -128,7 +118,7 @@ export function useExecuteVerifyProjects(): {
 
   async function initializeGitRepository(cwd: string): Promise<void> {
     for (const args of [
-      ['init', '--quiet'],
+      ['init', '--quiet', '--template='],
       ['add', '.'],
       [
         '-c',
@@ -150,8 +140,8 @@ export function useExecuteVerifyProjects(): {
 
   return {
     createTypeScriptProject,
+    sharedCleanProject,
     makeTempDirectory,
-    runVerify,
     runVerifyWithLauncher,
     initializeGitRepository,
     runCommand,

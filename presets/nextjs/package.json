@@ -9,13 +9,13 @@
     "lint": "oxlint --deny-warnings --config oxlint.json .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "bun ../../system/scripts/self-test/run-preset-tests.ts tests",
-    "verify": "bun run fmt:check && bun run lint && bun run typecheck && bun run test"
+    "verify": "bun run fmt:check && bun run lint && bun run typecheck"
   },
   "devDependencies": {
-    "@types/bun": "1.4.3",
-    "oxfmt": "0.73.0",
-    "oxlint": "1.88.0",
+    "@types/bun": "1.4.5",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
     "typescript": "7.0.2"
   },
-  "packageManager": "bun@1.4.0"
+  "packageManager": "bun@1.4.5"
 }

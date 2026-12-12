@@ -100,6 +100,8 @@ export const environmentBoundaries = defineRule({
     let environmentPath = DEFAULT_ENVIRONMENT_PATH;
     return {
       before() {
+        const text = context.sourceCode.text;
+        if (!text.includes('process') && !text.includes('\\u')) return false;
         const filename = context.filename.replaceAll('\\', '/');
         environmentPath = v.parse(OptionsSchema, context.options[0] ?? {}).environmentPath;
         if (isEnvironmentModule(filename, context.cwd.replaceAll('\\', '/'), environmentPath)) {

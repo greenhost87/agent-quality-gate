@@ -41,8 +41,14 @@ describe('no-json-parse-json-stringify reports', () => {
           filename: '/bench/casted.ts',
           code: 'const copy = JSON.parse(JSON.stringify(value as object));',
         },
+        {
+          name: 'escaped',
+          filename: '/bench/escaped.test.ts',
+          code: String.raw`J\u0053ON.parse(J\u0053ON.stringify(value));`,
+        },
       ],
     });
+    expect(result.cases.at(-1)?.reports).toHaveLength(1);
     expect(result.cases[0]?.reports.length).toBe(1);
     expect(result.cases[1]?.reports.length).toBe(1);
   });

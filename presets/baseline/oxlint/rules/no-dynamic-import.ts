@@ -43,7 +43,7 @@ export default defineRule({
     ],
     messages: {
       forbidden:
-        'Dynamic import() is forbidden. Relative string-literal imports are allowed only in files listed by presetConfig.baseline.literalDynamicImportFiles.',
+        'Dynamic import() is forbidden. Relative string-literal imports are allowed only in files listed by presets.baseline.literalDynamicImportFiles.',
     },
   },
   createOnce(context) {

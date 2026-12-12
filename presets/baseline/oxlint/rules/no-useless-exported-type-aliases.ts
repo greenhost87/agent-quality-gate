@@ -1,5 +1,7 @@
 import { defineRule } from '@oxlint/plugins';
 
+import { exportedTypeAliasVisitor } from 'agent-quality-gate/internal/presets/baseline/oxlint/ast.ts';
+
 export default defineRule({
   meta: {
     type: 'problem',
@@ -9,18 +11,14 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    return {
-      ExportNamedDeclaration(node) {
-        const declaration = node.declaration;
-        if (
-          declaration?.type === 'TSTypeAliasDeclaration' &&
-          declaration.typeAnnotation.type === 'TSTypeReference' &&
-          declaration.typeAnnotation.typeName.type === 'Identifier' &&
-          declaration.typeAnnotation.typeArguments == null
-        ) {
-          context.report({ node: declaration.id, messageId: 'uselessAlias' });
-        }
-      },
-    };
+    return exportedTypeAliasVisitor((declaration) => {
+      if (
+        declaration.typeAnnotation.type === 'TSTypeReference' &&
+        declaration.typeAnnotation.typeName.type === 'Identifier' &&
+        declaration.typeAnnotation.typeArguments == null
+      ) {
+        context.report({ node: declaration.id, messageId: 'uselessAlias' });
+      }
+    });
   },
 });

@@ -116,6 +116,11 @@ export function unusedListDiagnostics(check: DeadCodeIssueArrays): Diagnostic[] 
       location: locationFromPathLineCol(unused.path, unused.line, unused.col),
     })),
     ...multiSiteDiagnostics(
+      check.unlisted_binaries.map((item) => ({ message: item.binary_name, sites: item.used_in })),
+      'unlisted-binary',
+      'usage-site',
+    ),
+    ...multiSiteDiagnostics(
       check.unlisted_dependencies.map((dep) => ({
         message: dep.package_name,
         sites: dep.imported_from,
@@ -193,14 +198,17 @@ function multiSiteDiagnostics(
 
 const MAX_ALLOWED_TEST_CLONE_LINES = 5;
 
-export function codeDuplicationDiagnostics(output: CombinedOutput): Diagnostic[] {
+export function codeDuplicationDiagnostics(
+  output: CombinedOutput,
+  directories: readonly string[] = [],
+): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const includeShortTestDuplicates = getOptionalEnv('AQG_INCLUDE_SHORT_TEST_DUPLICATES') === '1';
   for (const group of output.dupes?.clone_groups ?? []) {
     if (
       !includeShortTestDuplicates &&
       group.instances.length > 0 &&
-      group.instances.every((instance) => isTestFilePath(instance.file)) &&
+      group.instances.every((instance) => isTestFilePath(instance.file, directories)) &&
       Math.max(
         ...group.instances.map(
           (instance) => (instance.end_line ?? instance.start_line) - instance.start_line + 1,

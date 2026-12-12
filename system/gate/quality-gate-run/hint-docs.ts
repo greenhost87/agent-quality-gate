@@ -13,11 +13,11 @@ Do not change duplication thresholds or search for jscpd.
 
 const TYPE_AWARE_TIMEOUT = `# type-aware-timeout
 
-oxlint type-aware (tsgo) exceeded the verify timeout and was killed.
+Oxlint type-aware analysis (tsrs) exceeded the verify timeout and was killed.
 
 Run \`tsc --noEmit\` to find circular imports, then retry verify.
 
-Do not wait for tsgo.
+Do not wait for tsrs.
 `;
 
 const DEV_DEP_IN_PROD = `# dev-dep-in-prod

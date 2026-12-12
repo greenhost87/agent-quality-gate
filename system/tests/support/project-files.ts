@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
-import { readTextFile, writeTextFile } from '#system/process/files/files.js';
+import { writeTextFile } from '#system/process/files/files.js';
 
 export async function writeJsonProjectFile(
   cwd: string,
@@ -9,14 +9,6 @@ export async function writeJsonProjectFile(
   value: object,
 ): Promise<void> {
   await writeTextFile(join(cwd, relativePath), `${JSON.stringify(value, null, 2)}\n`);
-}
-
-export async function installManagedFromExample(
-  managedPath: string,
-  examplePath: string,
-): Promise<void> {
-  await mkdir(dirname(managedPath), { recursive: true });
-  await writeTextFile(managedPath, await readTextFile(examplePath));
 }
 
 export async function writeTypeScriptProject(

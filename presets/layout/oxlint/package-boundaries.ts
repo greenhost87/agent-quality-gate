@@ -37,30 +37,11 @@ function packageName(
   compositionDirectories: ReadonlySet<string>,
   nonProductionDirectories: ReadonlySet<string>,
 ): string | null {
-  const segments = path.split('/');
-  if (segments.length < 2) return null;
-  const topLevel = segments[0];
+  const slash = path.indexOf('/');
+  if (slash < 0) return null;
+  const topLevel = path.slice(0, slash);
   if (compositionDirectories.has(topLevel) || nonProductionDirectories.has(topLevel)) return null;
   return topLevel;
-}
-
-function importedPackage(
-  source: string,
-  compositionDirectories: ReadonlySet<string>,
-  nonProductionDirectories: ReadonlySet<string>,
-): string | null {
-  if (!source.startsWith('@/')) return null;
-  const topLevel = importedTopLevelSegment(source);
-  if (topLevel === null) return null;
-  if (compositionDirectories.has(topLevel) || nonProductionDirectories.has(topLevel)) return null;
-  return topLevel;
-}
-
-function importedTopLevelSegment(source: string): string | null {
-  if (!source.startsWith('@/')) return null;
-  const importedPath = source.slice(2);
-  if (!importedPath.includes('/')) return null;
-  return importedPath.split('/')[0] ?? null;
 }
 
 function resolveRelativeImport(importerDir: string, source: string): string {
@@ -104,51 +85,17 @@ function isUnderDirectory(path: string, directories: ReadonlySet<string>): boole
   return false;
 }
 
-function importedPrivatePackage(
+function privateDependency(
   source: string,
-  importerPath: string,
-  privatePackages: ReadonlySet<string>,
-): string | null {
-  if (privatePackages.size === 0 || source.includes(':')) {
-    return null;
-  }
-  const aliasTopLevel = importedTopLevelSegment(source);
-  if (aliasTopLevel !== null && privatePackages.has(aliasTopLevel)) {
-    return aliasTopLevel;
-  }
-  if (source.startsWith('.')) {
-    const resolved = resolveProjectImport(importerPath, source);
-    const topLevel = resolved?.split('/')[0] ?? '';
-    if (topLevel.length > 0 && privatePackages.has(topLevel)) {
-      return topLevel;
-    }
-  }
-  return null;
-}
-
-function importsFromPrivatePackage(
-  importerPath: string,
-  dependency: string,
+  resolved: string,
   options: ParsedOptions,
-): boolean {
-  if (
-    isUnderDirectory(importerPath, options.testDirectories) &&
-    options.testImportablePrivatePackages.has(dependency)
-  ) {
-    return false;
-  }
-  const importerPackage = packageName(
-    importerPath,
-    options.compositionDirectories,
-    options.nonProductionDirectories,
-  );
-  if (importerPackage === dependency) {
-    return false;
-  }
-  if (importerPath === dependency || importerPath.startsWith(`${dependency}/`)) {
-    return false;
-  }
-  return options.privatePackages.has(dependency);
+): string | null {
+  if (!options.privatePackages.size || source.includes(':')) return null;
+  const slash = resolved.indexOf('/');
+  if (slash < 0 && source.startsWith('@/')) return null;
+  const name = slash < 0 ? resolved : resolved.slice(0, slash);
+  if (!name && source.startsWith('.')) return null;
+  return options.privatePackages.has(name) ? name : null;
 }
 
 function readOptions(options: Readonly<Options>): ParsedOptions {
@@ -188,38 +135,6 @@ function allowsDependency(owner: string, dependency: string, options: ParsedOpti
     options.alwaysAllowedDependencies.has(dependency) ||
     options.declaredDependencies.get(owner)?.has(dependency) === true
   );
-}
-
-function staticModuleSpecifier(source: ESTree.Node | null): string | null {
-  if (source === null) {
-    return null;
-  }
-  if (source.type === 'Literal' && typeof source.value === 'string') {
-    return source.value;
-  }
-  return null;
-}
-
-function moduleSpecifier(node: ESTree.Node): string | null {
-  if (
-    node.type === 'ImportDeclaration' ||
-    node.type === 'ExportAllDeclaration' ||
-    node.type === 'ExportNamedDeclaration'
-  ) {
-    return staticModuleSpecifier(node.source ?? null);
-  }
-  return null;
-}
-
-function moduleSpecifierNode(node: ESTree.Node): ESTree.Node | null {
-  if (
-    node.type === 'ImportDeclaration' ||
-    node.type === 'ExportAllDeclaration' ||
-    node.type === 'ExportNamedDeclaration'
-  ) {
-    return node.source ?? null;
-  }
-  return null;
 }
 
 export const packageBoundaries = defineRule({
@@ -280,49 +195,38 @@ export const packageBoundaries = defineRule({
     const optionsCache = createOptionsRefCache(readOptions);
 
     function inspectModuleEdge(
-      node: ESTree.Node,
+      sourceNode: ESTree.Node | null,
       importerPath: string,
       owner: string | null,
+      isTest: boolean,
       options: ParsedOptions,
     ): void {
-      const source = moduleSpecifier(node);
-      const sourceNode = moduleSpecifierNode(node);
-      if (source === null || sourceNode === null) {
+      if (sourceNode?.type !== 'Literal' || typeof sourceNode.value !== 'string') return;
+      const source = sourceNode.value;
+      const resolved = resolveProjectImport(importerPath, source);
+      if (resolved === null) return;
+      if (!isTest && isUnderDirectory(resolved, options.testDirectories)) {
+        context.report({ node: sourceNode, messageId: 'testsImport' });
         return;
       }
 
-      if (!isUnderDirectory(importerPath, options.testDirectories)) {
-        const resolved = resolveProjectImport(importerPath, source);
-        if (resolved !== null && isUnderDirectory(resolved, options.testDirectories)) {
-          context.report({
-            node: sourceNode,
-            messageId: 'testsImport',
-          });
-          return;
-        }
-      }
-
-      const privateDependency = importedPrivatePackage(
-        source,
-        importerPath,
-        options.privatePackages,
-      );
+      const restricted = privateDependency(source, resolved, options);
       if (
-        privateDependency !== null &&
-        importsFromPrivatePackage(importerPath, privateDependency, options)
+        restricted !== null &&
+        !(isTest && options.testImportablePrivatePackages.has(restricted)) &&
+        importerPath !== restricted &&
+        !importerPath.startsWith(restricted + '/')
       ) {
         context.report({
           node: sourceNode,
           messageId: 'privatePackage',
-          data: { dependency: privateDependency },
+          data: { dependency: restricted },
         });
         return;
       }
-      if (!owner) {
-        return;
-      }
-      const dependency = importedPackage(
-        source,
+      if (!owner || !source.startsWith('@/')) return;
+      const dependency = packageName(
+        resolved,
         options.compositionDirectories,
         options.nonProductionDirectories,
       );
@@ -348,17 +252,28 @@ export const packageBoundaries = defineRule({
           !path.includes('/') &&
           /\.[cm]?[jt]sx?$/u.test(path) &&
           !options.allowedRootModules.has(path);
-        const program = context.sourceCode.ast;
         if (isInvalidRootModule) {
-          context.report({ node: program, messageId: 'placement' });
+          context.report({ node: context.sourceCode.ast, messageId: 'placement' });
         }
-        for (const statement of program.body) {
+        const isTest = isUnderDirectory(path, options.testDirectories);
+        if (
+          isTest &&
+          !owner &&
+          [...options.privatePackages].every((name) =>
+            options.testImportablePrivatePackages.has(name),
+          )
+        )
+          return false;
+        // Only project aliases and relative specifiers can cross package boundaries.
+        const text = context.sourceCode.text;
+        if (!text.includes('@/') && !/["']\.|\\/u.test(text)) return false;
+        for (const statement of context.sourceCode.ast.body) {
           if (
             statement.type === 'ImportDeclaration' ||
             statement.type === 'ExportAllDeclaration' ||
             statement.type === 'ExportNamedDeclaration'
           ) {
-            inspectModuleEdge(statement, path, owner, options);
+            inspectModuleEdge(statement.source, path, owner, isTest, options);
           }
         }
         return false;
