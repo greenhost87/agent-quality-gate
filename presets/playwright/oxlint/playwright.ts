@@ -14,14 +14,26 @@ import {
 import { externalNetworkOnly, staticName } from './external-network-only.ts';
 
 const playwrightConfigPattern = /(?:^|\/)playwright\.config\.[cm]?[jt]s$/u;
-const bunTestApiNames = new Set(['test', 'it', 'describe']);
+const testApiNames = new Set(['test', 'it', 'describe']);
 const browserLaunchNames = new Set(['chromium', 'firefox', 'webkit']);
 const childProcessModules = new Set(['node:child_process', 'child_process']);
 const daoImportPattern = /\.dao(?:\.[cm]?[jt]s)?$/u;
 const databaseImportPattern = /(?:^|\/)system\/database(?:\/|$)/u;
 const testDatabaseImportPattern = /(?:^|\/)testDatabase(?:\.[cm]?[jt]s)?$/u;
-const allowedE2eSourcePattern =
-  /(?:^|\/)(?:[^/]+\.pw\.[jt]sx?|[^/]+\.helpers\.[jt]sx?|[^/]+\.types\.ts)$/u;
+const playwrightSpecPattern = /(?:^|\/)[^/]+\.pw\.[jt]sx?$/u;
+const otherSpecPattern = /\.(?:spec|test|e2e)\.[cm]?[jt]sx?$/u;
+const testModifiers = new Set(['describe', 'only', 'skip', 'fixme', 'fail', 'serial', 'parallel']);
+
+function declaresTest(node: ESTree.CallExpression, names: ReadonlySet<string>): boolean {
+  if (names.size === 0) return false;
+  let target: ESTree.Node = node.callee;
+  while (target.type === 'MemberExpression') {
+    const method = staticName(target.property, target.computed);
+    if (!method || !testModifiers.has(method)) return false;
+    target = target.object;
+  }
+  return target.type === 'Identifier' && names.has(target.name);
+}
 
 const playwrightBoundarySchema = [
   {
@@ -123,7 +135,7 @@ function reportE2eImports(
   const source = importSource(node);
   if (source === 'bun:test') {
     for (const specifier of node.specifiers) {
-      if (bunTestApiNames.has(importedName(specifier) ?? '')) {
+      if (testApiNames.has(importedName(specifier) ?? '')) {
         context.report({ node: specifier, messageId: 'bunTest' });
       }
     }
@@ -189,6 +201,8 @@ export const e2eRunner = defineRule({
   },
   createOnce(context) {
     let relativePath = '';
+    let checkName = false;
+    const testNames = new Set<string>();
     let e2eDirectory = '';
     let processRunnerImports: ReadonlySet<string> = new Set();
     return {
@@ -203,17 +217,38 @@ export const e2eRunner = defineRule({
         ) {
           return false;
         }
+        testNames.clear();
+        checkName = !playwrightSpecPattern.test(relativePath);
         return undefined;
       },
       Program(node) {
-        if (!allowedE2eSourcePattern.test(relativePath)) {
+        if (!checkName) return;
+        if (otherSpecPattern.test(relativePath)) {
           context.report({ node, messageId: 'filename', data: { directory: e2eDirectory } });
+          checkName = false;
+          return;
+        }
+        for (const statement of node.body) {
+          if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') continue;
+          for (const specifier of statement.specifiers) {
+            if (
+              specifier.type === 'ImportSpecifier' &&
+              specifier.importKind !== 'type' &&
+              testApiNames.has(importedName(specifier) ?? '')
+            ) {
+              testNames.add(specifier.local.name);
+            }
+          }
         }
       },
       ImportDeclaration(node) {
         reportE2eImports(context, node, processRunnerImports);
       },
       CallExpression(node) {
+        if (checkName && declaresTest(node, testNames)) {
+          context.report({ node, messageId: 'filename', data: { directory: e2eDirectory } });
+          checkName = false;
+        }
         reportBrowserLaunch(context, node);
       },
       MemberExpression(node) {

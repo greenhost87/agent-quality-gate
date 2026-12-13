@@ -9,7 +9,11 @@ presets:
     configPath: web/playwright.config.ts
 ```
 
-Set `e2eDirectory` to the project-relative E2E directory. Its default is empty, so directory-scoped runner and black-box checks are inactive until configured. In that directory, the runner rule accepts `*.pw.{js,jsx,ts,tsx}`, `*.helpers.{js,jsx,ts,tsx}`, and `*.types.ts` files. It rejects named `test`/`it`/`describe` imports from `bun:test`, direct `chromium`/`firefox`/`webkit.launch()` calls, `Bun.spawn`, child-process imports, and imports of the Bun isolated-database helper. The black-box rule rejects DAO and `system/database` imports. Use Playwright's `page` fixture to drive the application.
+Set `e2eDirectory` to the project-relative E2E directory. Its default is empty, so directory-scoped runner and black-box checks are inactive until configured.
+
+Name browser specs `*.pw.{js,jsx,ts,tsx}`. The runner rule checks conventional test filenames and calls to imported test functions, including aliases. Support modules such as `env.ts` and `fixtures.ts` do not need a special suffix.
+
+The runner rule checks every source file in the directory. It rejects named `test`/`it`/`describe` imports from `bun:test`, direct `chromium`/`firefox`/`webkit.launch()` calls, `Bun.spawn`, child-process imports, and imports of the Bun isolated-database helper. The black-box rule rejects DAO and `system/database` imports. Use Playwright's `page` fixture to drive the application.
 
 `processRunnerImports` optionally lists additional exact module specifiers rejected in the configured E2E directory. The config rule checks `use.baseURL` and `webServer` on a default-exported object or inline `defineConfig({ ... })` object; other configuration shapes are not inspected by that rule.
 

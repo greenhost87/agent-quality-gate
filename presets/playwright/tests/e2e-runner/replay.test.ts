@@ -45,6 +45,43 @@ describe('e2e-runner reports', () => {
     expect(result.cases[0]?.reports[0]?.messageId).toBe('spawn');
   });
 
+  it('checks spec names without imposing them on support modules', () => {
+    const cases = [
+      { name: 'environment', file: 'env.ts', code: 'export const port = process.env.PORT;' },
+      {
+        name: 'runner in helper',
+        file: 'support/server.ts',
+        code: "import { spawn } from 'node:child_process';",
+      },
+      {
+        name: 'fixture',
+        file: 'fixtures.ts',
+        code: "import { test } from '@playwright/test'; export const app = test.extend({});",
+      },
+      {
+        name: 'unnamed spec',
+        file: 'login.ts',
+        code: "import { test as check } from './fixtures'; check('login', async () => {});",
+      },
+    ];
+    const result = replayCreateOnceRule({
+      ...e2eRunnerBench,
+      cases: cases.map(({ name, file, code }) => ({
+        name,
+        code,
+        filename: '/bench/e2e/' + file,
+        cwd: '/bench',
+        options: [{ e2eDirectory: 'e2e' }],
+      })),
+    });
+    expect(result.cases.map(({ reports }) => reports.map(({ messageId }) => messageId))).toEqual([
+      [],
+      ['spawn'],
+      [],
+      ['filename'],
+    ]);
+  });
+
   it('reports invalid e2e filenames', () => {
     const result = replayCreateOnceRule({
       ...e2eRunnerBench,

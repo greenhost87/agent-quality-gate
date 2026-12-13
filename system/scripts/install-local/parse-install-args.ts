@@ -21,7 +21,7 @@ export function parseInstallArgs(
       'Install this AQG distribution, download a release from a source checkout, or build with --local-build. Wires Pi, Cursor, Claude Code, and/or Codex integrations.',
     )
     .option('--prefix <path>', 'Install prefix', defaultPrefix)
-    .option('--version <ver>', 'Install a specific release (e.g. 3.0.1); default: latest')
+    .option('--version <ver>', 'Install a specific release (e.g. 3.0.2); default: latest')
     .option(
       '--local-build',
       'Verify, test, run pack integration tests, then build from this checkout',
@@ -80,7 +80,7 @@ GitHub Release, or build with --local-build. Wires Pi, Cursor, Claude Code, and/
 
 Options:
   --prefix <path>   Install prefix (default: ${DEFAULT_PREFIX_HELP})
-  --version <ver>   Download and install a specific release (e.g. 3.0.1)
+  --version <ver>   Download and install a specific release (e.g. 3.0.2)
   --local-build     Verify, test, run pack integration tests, then build from this checkout
   --pi              Wire Pi (alone or with --cursor/--claude/--codex)
   --cursor          Wire Cursor (alone or with --pi/--claude/--codex)
