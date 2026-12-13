@@ -74,7 +74,7 @@ describe('verify', () => {
 
   it('ignores locked roots, dot directories, symlinks and project-specific exclusions', async () => {
     const cwd = await createTypeScriptProject('export-public-value/src/index.ts');
-    const fixture = (name: string) => readFixture(EXECUTE_VERIFY_FIXTURES_ROOT, name);
+    const fixture = async (name: string) => readFixture(EXECUTE_VERIFY_FIXTURES_ROOT, name);
     const generated = await fixture('ignored-paths/generated.txt');
     const target = await makeTempDirectory('quality-gate-dot-directory-target-');
     await writeTextFile(join(target, 'generated.ts'), generated);
@@ -120,16 +120,15 @@ describe('verify', () => {
       { projectRoot: cwd, entries: ['src/index.ts'], collectAll: true },
       onlyOxlint,
     );
-    expect(result.diagnostics).toContainEqual(
-      expect.objectContaining({
-        ruleId: 'no-debugger',
-        location: expect.objectContaining({ path: 'src/index.ts' }),
-      }),
-    );
+    expect(
+      result.diagnostics.some(
+        (d) => d.ruleId === 'no-debugger' && d.location?.path === 'src/index.ts',
+      ),
+    ).toBe(true);
     const directives = result.diagnostics
       .filter(({ ruleId }) => ruleId === 'aqg/no-oxlint-disable-directives')
       .map(({ location }) => location?.path);
-    expect(directives).toEqual(expect.arrayContaining(paths));
+    for (const path of paths) expect(directives).toContain(path);
     expectVerifyFailureText(result, ...invalid);
   });
 

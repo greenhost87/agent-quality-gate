@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import type { LintOverride } from '#system/config/project-policy/project-policy.js';
 import { executeVerify } from '#system/gate/run/execute-verify.js';
 import type { ToolRunner, VerifyRequest } from '#system/gate/run/execute-verify.js';
 import { parsePresetManifest } from '#system/presets/parse-preset-manifest.js';
@@ -45,7 +46,6 @@ const PRESET_PACKAGE_ENTRIES = [
 
 const PRESET_PACKAGE_IGNORE_PATTERNS = [
   '.quality-fixtures/**',
-  'tests/**',
   'fixture/**',
   'migrations/**',
 ] as const;
@@ -73,13 +73,31 @@ export async function localPresetPackageVerifyRequest(
 ): Promise<VerifyRequest> {
   const root = resolveProjectRoot(projectRoot);
   const packageRoot = executionRoot ?? join(root, PRESETS_DIRECTORY, presetName);
-  const manifest = await parsePresetManifest(join(packageRoot, 'manifest.json'));
+  // The package lint task checks rule implementations and installation templates
+  // in their native context. Keep the package rules enabled for all tests.
+  const implementationFiles =
+    presetName === 'baseline'
+      ? ['gate-config.ts', 'oxlint/**/*.ts']
+      : presetName === 'config' || presetName === 'database'
+        ? ['payload/**/*.ts']
+        : [];
+  const overrides: LintOverride[] = [];
+  if (implementationFiles.length > 0) {
+    const manifest = await parsePresetManifest(join(packageRoot, 'manifest.json'));
+    overrides.push({
+      files: implementationFiles,
+      rules: Object.fromEntries(
+        oxlintRuleIdsFromManifest(manifest).map((id) => [id, 'off' as const]),
+      ),
+    });
+  }
   return {
     projectRoot: packageRoot,
     entries: [...PRESET_PACKAGE_ENTRIES],
     lintOverrides: [
+      ...overrides,
       {
-        files: ['check.ts', 'gate-config.ts', 'tests/setup/testDatabase.ts'],
+        files: ['check.ts', 'gate-config.ts'],
         rules: {
           'eslint-js/no-restricted-syntax': [
             'error',
@@ -98,7 +116,6 @@ export async function localPresetPackageVerifyRequest(
     presetConfig: {
       baseline: { maxInlineParameterObjectMembers: 3 },
     },
-    ignoreOxlintRuleIds: oxlintRuleIdsFromManifest(manifest),
     okLabel: `preset package ${presetName}`,
   };
 }

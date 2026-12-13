@@ -8,7 +8,7 @@ import { describe, expect, it } from 'bun:test';
 import { followUpForSettledResult } from '#system/gate/quality-gate-run/quality-gate-run.ts';
 import { VERIFY_FAILURE_MAX_LINES } from '#system/gate/quality-gate-run/present-verify-failure.ts';
 import { readFixture } from '#system/tests/support/fixture-files.ts';
-import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.ts';
+import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.integration.ts';
 
 const { makeTempDirectory } = useTrackedTempDirectories();
 const FIXTURES_ROOT = join(
@@ -76,9 +76,7 @@ describe('followUpForSettledResult structured hints', () => {
         ],
       },
     });
-    if (message === undefined) {
-      throw new Error('expected follow-up message');
-    }
+    if (message === undefined) expect.unreachable('expected follow-up message');
     expect(message).toContain(
       'hint:sample-check — .aqg/hints/presets/optional-alpha/sample-check.md',
     );

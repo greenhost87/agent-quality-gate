@@ -23,11 +23,10 @@ test('disabling inherited scenarios keeps Playwright and removes the inventory c
     ],
   });
   const [disabled, inherited] = await Promise.all(projects.map(inspectionPlan));
-  const inventory = expect.objectContaining({ name: 'agent-ui-inventory' });
   expect(disabled?.names).toContain('playwright');
   expect(disabled?.names).not.toContain('playwright-scenarios');
-  expect(disabled?.tools).not.toContainEqual(inventory);
-  expect(inherited?.tools).toContainEqual(inventory);
+  expect(disabled?.tools.map((tool) => tool.name)).not.toContain('agent-ui-inventory');
+  expect(inherited?.tools.map((tool) => tool.name)).toContain('agent-ui-inventory');
 });
 
 test('the workspace selects all scopes and a normalized package path selects one', () => {

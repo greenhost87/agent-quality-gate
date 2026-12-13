@@ -34,51 +34,45 @@ test('Foreman-shaped visualizer e2e is rejected as a custom Playwright runner', 
   );
 });
 
-test('e2e runner rejects bun:test, launch, spawn, and the bun database hook', async () => {
-  await expectRejected(
+for (const [fixture, rule, message] of [
+  [
     'e2e-runner/invalid/bun-test',
-    'tests/e2e/visualizer.pw.ts',
     runnerRule,
     'Playwright e2e must import test from @playwright/test, not bun:test.',
-  );
-  await expectRejected(
+  ],
+  [
     'e2e-runner/invalid/launch-page',
-    'tests/e2e/visualizer.pw.ts',
     runnerRule,
     'Playwright e2e must use the page fixture; do not call chromium.launch, firefox.launch, or webkit.launch.',
-  );
-  await expectRejected(
+  ],
+  [
     'e2e-runner/invalid/spawn-spec',
-    'tests/e2e/visualizer.pw.ts',
     runnerRule,
     'Playwright e2e must not spawn the app server; declare webServer in playwright.config.ts.',
-  );
-  await expectRejected(
+  ],
+  [
     'e2e-runner/invalid/test-database',
-    'tests/e2e/visualizer.pw.ts',
     runnerRule,
     'Playwright e2e must not import tests/setup/testDatabase.ts; start the app through playwright.config webServer.',
-  );
-});
-
+  ],
+  [
+    'e2e-black-box/invalid/dao-import',
+    blackBoxRule,
+    'Playwright e2e must not import DAO modules; drive the app through the UI.',
+  ],
+  [
+    'e2e-black-box/invalid/database-import',
+    blackBoxRule,
+    'Playwright e2e must not import system/database; drive the app through the UI.',
+  ],
+] as const) {
+  test(fixture, async () => {
+    await expectRejected(fixture, 'tests/e2e/visualizer.pw.ts', rule, message);
+  });
+}
 test('e2e runner allows a Playwright page-fixture spec and helper', async () => {
   await expectAllowed('e2e-runner/valid/page-fixture', 'tests/e2e/visualizer.pw.ts', runnerRule);
   await expectAllowed('e2e-runner/valid/helper', 'tests/e2e/visualizer.helpers.ts', runnerRule);
-});
-
-test('e2e black box rejects DAO and system/database imports', async () => {
-  await expectRejected(
-    'e2e-black-box/invalid/dao-import',
-    'tests/e2e/visualizer.pw.ts',
-    blackBoxRule,
-    'Playwright e2e must not import DAO modules; drive the app through the UI.',
-  );
-  await expectRejected(
-    'e2e-black-box/invalid/database-import',
-    'tests/e2e/visualizer.pw.ts',
-    blackBoxRule,
-    'Playwright e2e must not import system/database; drive the app through the UI.',
-  );
 });
 
 test('e2e black box allows UI-only Playwright specs', async () => {

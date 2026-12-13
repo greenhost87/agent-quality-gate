@@ -1,10 +1,11 @@
+import { sleep as bunSleep } from 'bun';
 import { resolve } from 'node:path';
 import { readTextFile, writeTextFile } from '#system/process/files/files.ts';
 
 import { describe, expect, it } from 'bun:test';
 
 import { createTempYamlConfig, projectConfig } from '#system/tests/support/config-fixtures.ts';
-import { writeJsonProjectFile } from '#system/tests/support/project-files.ts';
+import { writeJsonProjectFile } from '#system/tests/support/project-files.integration.ts';
 import { canonicalizePath } from '#system/process/files/paths.ts';
 import {
   scheduleVerifyRunStats,
@@ -35,7 +36,7 @@ const StatsRecordJsonSchema = v.pipe(v.string(), v.parseJson(), StatsRecordSchem
 const { makeTempDirectory, sharedCleanProject } = useExecuteVerifyProjects();
 useIsolatedAgentQualityGateHome();
 
-function writeStatsConfig(projectRoot: string) {
+async function writeStatsConfig(projectRoot: string) {
   return createTempYamlConfig(
     makeTempDirectory,
     'verify-run-stats-config-',
@@ -53,7 +54,7 @@ async function waitForStats(paths: string[]) {
       .filter(Boolean)
       .map((line) => v.parse(StatsRecordJsonSchema, line));
     if (paths.every((path) => records.some((record) => record.path === path))) return records;
-    await Bun.sleep(10);
+    await bunSleep(10);
   }
   throw new Error('Missing verify stats for ' + paths.join(', '));
 }
@@ -120,7 +121,7 @@ describe('verify run stats', () => {
       t: 2,
       r: 0 as const,
       ms: index,
-      path: '/worker-' + index,
+      path: '/worker-' + String(index),
     }));
     for (const record of records) scheduleVerifyRunStats(record);
     const actual = await waitForStats(records.map(({ path }) => path));

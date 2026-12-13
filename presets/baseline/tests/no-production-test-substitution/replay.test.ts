@@ -10,10 +10,13 @@ test('ordinary Bun assertions and local mutations need no scope lookup', () => {
   context.state.code =
     "import { expect } from 'bun:test'; expect(42).toBe(42); const item = { n: 0 }; item.n++;";
   context.state.program = parseSync(context.filename, context.state.code).program;
-  context.sourceCode.getScope = () => {
-    throw new Error('unexpected scope lookup');
+  const sourceCode = {
+    ...context.sourceCode,
+    getScope() {
+      throw new Error('unexpected scope lookup');
+    },
   };
-  const visitors = requireCreateOnceRule(rule)(context);
+  const visitors = requireCreateOnceRule(rule)({ ...context, sourceCode });
   expect(visitors.before?.()).not.toBe(false);
   const statement = context.state.program.body[1];
   if (statement?.type !== 'ExpressionStatement' || statement.expression.type !== 'CallExpression')

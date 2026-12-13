@@ -2,7 +2,7 @@ import requireExportStringLiteralCatalogsAsConst from 'agent-quality-gate/intern
 
 import { benchCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 import type { BenchCreateOnceRuleInput } from 'agent-quality-gate/testing/oxlint';
-import { repeat } from 'agent-quality-gate/internal/presets/baseline/tests/support/hot-code.ts';
+import { repeat } from 'agent-quality-gate/testing/oxlint';
 
 export const requireExportStringLiteralCatalogsAsConstBench: BenchCreateOnceRuleInput = {
   name: 'require-export-string-literal-catalogs-as-const',

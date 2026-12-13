@@ -48,7 +48,9 @@ The scanner reads source files directly.
 
 Baseline rejects substitution of imported project implementations in tests (`aqg/no-production-test-substitution`). External packages and builtins remain available as controlled boundaries; unresolved module replacement targets fail closed. The database preset no longer permits spies on DAO namespaces. Playwright interception requires explicit external origins in trusted `presets.playwright.externalMockOrigins`; the default list is empty.
 
-After Fallow's non-duplication hygiene checks succeed, verify runs a separate duplication pass including tests. Only clone groups spanning test and non-test code produce `test-production-copy` findings. Production dead-code policy and its thresholds remain unchanged; test-to-test repetition does not fail this additional check. The general `code-duplication` check suppresses test-only clone groups whose instances are all at most five lines long; set `AQG_INCLUDE_SHORT_TEST_DUPLICATES=1` to include them. These are structural clone findings, not proof of assertion quality. Exercise real implementation code rather than copying it into tests, and keep expected results independent.
+After Fallow's other hygiene checks succeed, verify checks for duplicate code, including tests. Only clone groups spanning test and production code produce `test-production-copy` findings.
+
+The `baseline` preset also compares test blocks while ignoring string and number values. It keeps identifier names and reports additional matches as `code-duplication` errors. Production comparisons keep their original settings. Both passes skip test-only groups when every block is at most five lines long. Set `AQG_INCLUDE_SHORT_TEST_DUPLICATES=1` to include those groups. Review the assertions before merging cases.
 
 ## Settle/stop follow-up
 
@@ -77,7 +79,7 @@ Optional preset repositories (for example `aqg-presets`) can import `executeVeri
 
 ## Audit AQG's own tests
 
-`bun run verify` checks the repository and shipped preset tests with the test-quality plugin. It rejects new static violations. Existing unit I/O calls have a per-file allowance in `system/scripts/self-verify/test-io-budget.json`. Reduce the allowance when removing calls. New files have zero allowance. This limit counts call sites. It cannot detect an extra iteration of a loop.
+`bun run verify` applies the repository rules to tests. Each shipped preset checks its tests with the rules for that package. Fallow compares tests across packages. The test-quality plugin checks repeated cases and trivial assertions in unit and integration tests. Every static error fails verification. Keep unit tests in memory. Name tests that need a real filesystem, child process or database with the suffix `.integration.test.ts`. Local integration tests run during `bun run test`. The PostgreSQL suite uses `bun run test -- --integration`.
 
 Use `bun run test:quality --lint-only` for a static report without running tests. Run `bun run test:quality --json` for all static findings and observed operation counts per package. This command runs the ordinary Bun suites sequentially. Install the package dependencies first. The default report includes existing findings. Add `--strict` to fail on any finding or measured operation. Both commands exclude mutation testing.
 

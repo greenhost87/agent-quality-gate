@@ -7,7 +7,6 @@ import { runCapturedProcess } from '#system/process/run-command/run-command.js';
 import { ROOT_TEST_PATHS } from '../self-test/self-test.js';
 
 import type { StreamResult } from '#system/gate/public-verify/verify-streams.js';
-import budget from './test-io-budget.json' with { type: 'json' };
 
 export async function lintTests() {
   const sources = SHIPPED_PRESET_NAMES.map((name) => join('presets', name, 'tests')).filter(
@@ -18,15 +17,16 @@ export async function lintTests() {
     args: [
       lintToolPath('oxlint'),
       '--config',
-      'presets/test-quality/oxlint.config.ts',
+      'presets/test-quality/oxlint.self.config.ts',
       '--format',
       'json',
       '--ignore-pattern',
       '**/.quality-fixtures/**',
-      '--ignore-pattern',
-      '**/tests/fixtures/**',
-      ...ROOT_TEST_PATHS,
-      ...sources,
+      ...new Set([
+        ...ROOT_TEST_PATHS.map((path) => path.replace(/^\.\//u, '')),
+        'presets/_shared/tests',
+        ...sources,
+      ]),
     ],
     cwd: process.cwd(),
   });
@@ -46,14 +46,8 @@ export async function lintTests() {
 }
 
 export async function verifyTestQuality(): Promise<StreamResult> {
-  const available = new Map(Object.entries(budget));
   const failures: string[] = [];
   for (const item of await lintTests()) {
-    const remaining = available.get(item.file) ?? 0;
-    if (item.rule === 'test-quality(no-unit-io)' && remaining > 0) {
-      available.set(item.file, remaining - 1);
-      continue;
-    }
     failures.push(item.file + ':' + String(item.line) + ' ' + item.rule + ' ' + item.message);
   }
   return failures.length

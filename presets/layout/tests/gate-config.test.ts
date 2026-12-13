@@ -6,6 +6,16 @@ import {
   parsePresetConfig,
 } from 'agent-quality-gate/internal/presets/layout/gate-config.ts';
 
+const expectedPackages = {
+  allowedRootModules: ['config.ts'],
+  alwaysAllowedDependencies: [],
+  compositionDirectories: [],
+  declaredDependencies: { server: ['shared'] },
+  nonProductionDirectories: [],
+  privatePackages: ['visual'],
+  testDirectories: [],
+  testImportablePrivatePackages: [],
+};
 describe('layout gate-config', () => {
   it('does not interpret flat layout options as sections', () => {
     expect(parsePresetConfig({ directories: ['app/app'], policy: 'application' })).toBeUndefined();
@@ -37,16 +47,7 @@ describe('layout gate-config', () => {
         routeCompositionRoots: {},
       },
       testColocation: { policy: 'aqg-repository' },
-      packages: {
-        allowedRootModules: ['config.ts'],
-        alwaysAllowedDependencies: [],
-        compositionDirectories: [],
-        declaredDependencies: { server: ['shared'] },
-        nonProductionDirectories: [],
-        privatePackages: ['visual'],
-        testDirectories: [],
-        testImportablePrivatePackages: [],
-      },
+      packages: expectedPackages,
     });
   });
 
@@ -107,16 +108,7 @@ describe('layout gate-config', () => {
     expect(rules['packages/package-boundaries']).toEqual({
       severity: 'error',
       phase: 'boundaries',
-      options: {
-        allowedRootModules: ['config.ts'],
-        alwaysAllowedDependencies: [],
-        compositionDirectories: [],
-        declaredDependencies: { server: ['shared'] },
-        nonProductionDirectories: [],
-        privatePackages: ['visual'],
-        testDirectories: [],
-        testImportablePrivatePackages: [],
-      },
+      options: expectedPackages,
     });
     expect(rules['module-placement/module-placement']).toEqual({
       severity: 'error',

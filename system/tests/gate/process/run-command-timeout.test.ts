@@ -7,18 +7,16 @@ import {
 
 describe('runCapturedProcess timeout', () => {
   it('kills a hung process and returns the timeout message', async () => {
-    const started = performance.now();
     const result = await runCapturedProcess({
       command: 'sleep',
       args: ['30'],
       timeoutMs: 200,
       timeoutMessage: 'timed out',
     });
-    expect(performance.now() - started).toBeLessThan(5000);
     expect(result.exitCode).toBe(1);
     expect(result.error).toBeUndefined();
-    expect(result.stderr.includes('timed out')).toBe(true);
-  });
+    expect(result.stderr).toContain('timed out');
+  }, 5000);
 
   it('kills a hung process when output is inherited', async () => {
     const result = await runCapturedProcess({

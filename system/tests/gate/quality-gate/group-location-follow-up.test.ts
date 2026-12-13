@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 import type { Diagnostic } from '#system/gate/run/check-result.ts';
@@ -75,7 +75,7 @@ test('owner-provided hints are materialized once with compact group locations', 
           kind: 'document',
           id: 'avoid-micro-splits',
           owner: 'project-quality',
-          body: '# avoid-micro-splits\n\nKeep focused helpers at their call sites.\n',
+          body: readFileSync(join(import.meta.dir, '../fixtures/avoid-micro-splits.md'), 'utf8'),
         },
       ],
     },

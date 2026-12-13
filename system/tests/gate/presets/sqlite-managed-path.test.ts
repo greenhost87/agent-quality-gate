@@ -12,7 +12,7 @@ import {
   cleanupPresetVerificationProjects,
   configDependencies,
   createProject,
-} from './preset-verification-project.ts';
+} from './preset-verification-project.integration.ts';
 
 afterEach(cleanupPresetVerificationProjects);
 

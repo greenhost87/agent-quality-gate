@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 
 import { packagedAssetsDirectory, readOxlintConfig } from 'agent-quality-gate/shared/verify';
-import { lintBaselineFixtures } from 'agent-quality-gate/internal/presets/baseline/tests/support/run-oxlint.ts';
+import { lintBaselineFixtures } from 'agent-quality-gate/internal/presets/baseline/tests/support/run-oxlint.integration.ts';
 
 const rule = 'eslint-js/no-restricted-syntax';
 const message = 'Do not use Pick, Omit, Partial, or NonNullable. Write the explicit object shape.';

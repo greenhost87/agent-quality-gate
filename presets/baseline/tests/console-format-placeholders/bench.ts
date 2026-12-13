@@ -2,7 +2,7 @@ import consoleFormatPlaceholders from 'agent-quality-gate/internal/presets/basel
 
 import { benchCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 import type { BenchCreateOnceRuleInput } from 'agent-quality-gate/testing/oxlint';
-import { repeat } from 'agent-quality-gate/internal/presets/baseline/tests/support/hot-code.ts';
+import { repeat } from 'agent-quality-gate/testing/oxlint';
 
 export const consoleFormatPlaceholdersBench: BenchCreateOnceRuleInput = {
   name: 'console-format-placeholders',

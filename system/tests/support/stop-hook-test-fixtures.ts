@@ -24,7 +24,7 @@ export function stopInput(sessionId: string, transcriptPath = '') {
 }
 
 export async function failedGate(cwd: string): Promise<QualityGateRun> {
-  return {
+  return Promise.resolve<QualityGateRun>({
     kind: 'ran',
     projectRoot: cwd,
     result: {
@@ -39,11 +39,15 @@ export async function failedGate(cwd: string): Promise<QualityGateRun> {
         },
       ],
     },
-  };
+  });
 }
 
 export async function passedGate(cwd: string): Promise<QualityGateRun> {
-  return { kind: 'ran', projectRoot: cwd, result: { exitCode: 0, diagnostics: [] } };
+  return Promise.resolve<QualityGateRun>({
+    kind: 'ran',
+    projectRoot: cwd,
+    result: { exitCode: 0, diagnostics: [] },
+  });
 }
 
 export function transcriptPath(name: string): string {

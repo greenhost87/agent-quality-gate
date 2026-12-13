@@ -1,75 +1,76 @@
+import { testRuleFixtures } from 'agent-quality-gate/internal/presets/_shared/tests/rule-fixtures.ts';
 import { expect, test } from 'bun:test';
 import { runRule } from './run-rule.ts';
 
 const rule = 'database/test-database-boundaries';
 
-async function expectRejected(fixture: string, entry: string, ...messages: string[]) {
-  const result = await runRule(`test-database-boundaries/invalid/${fixture}`, entry, rule);
-
-  for (const message of messages) {
-    expect(result).toContain(message);
-  }
-}
-
-async function expectAllowed(fixture: string, entry: string) {
-  const result = await runRule(`test-database-boundaries/valid/${fixture}`, entry, rule);
-  expect(result).toEqual([]);
-}
-
-test('test database boundaries allow infrastructure imports only in the exact managed setup', async () => {
-  await Promise.all([
-    expectAllowed('managed-setup', 'tests/setup/testDatabase.ts'),
-    ...(
-      [
-        ['infrastructure-other-harness', 'tests/setup/otherHarness.ts'],
-        ['infrastructure-package-setup', 'packages/orders/tests/setup/testDatabase.ts'],
-      ] as const
-    ).map(async ([fixture, entry]) =>
-      expectRejected(
-        fixture,
-        entry,
-        'Test database infrastructure is available only from tests/setup/testDatabase.ts or tests/setup/testDatabase.bootstrap.ts.',
-      ),
-    ),
-  ]);
-});
-
-test('test database boundaries derive test paths from the project root', async () => {
-  await expectAllowed('project-root-paths', 'system/database/connection.ts');
-});
-
-test('test database boundaries allow unrelated lifecycle-shaped imports', async () => {
-  await expectAllowed('unrelated-lifecycle', 'tests/helpers/workflow.ts');
-});
-
-test('test database boundaries reject test infrastructure imports and containers outside the managed setup', async () => {
-  await expectRejected(
-    'infrastructure-integration',
-    'tests/integration/database.test.ts',
-    'Test database infrastructure is available only from tests/setup/testDatabase.ts or tests/setup/testDatabase.bootstrap.ts.',
-    'Only tests/setup/testDatabase.ts or tests/setup/testDatabase.bootstrap.ts may create a PostgreSQL container.',
-  );
-});
-
-test('test database boundaries allow only useIsolatedTestDatabase as the managed export and import', async () => {
-  const exportResult = await runRule(
-    'test-database-boundaries/invalid/invalid-exports',
-    'tests/setup/testDatabase.ts',
-    rule,
-  );
-  expect(exportResult).toContain('testDatabase.ts may export only useIsolatedTestDatabase.');
-  expect(exportResult).toContain('Generic test database query interfaces are not allowed.');
-
-  await Promise.all([
-    expectAllowed('valid-export', 'tests/setup/testDatabase.ts'),
-    expectRejected(
-      'invalid-import',
-      'tests/integration/database.test.ts',
-      'Import only useIsolatedTestDatabase from tests/setup/testDatabase.ts.',
-    ),
-    expectAllowed('valid-import', 'tests/integration/database.test.ts'),
-  ]);
-});
+testRuleFixtures(runRule, rule, [
+  {
+    messages: [],
+    entries: {
+      'managed-setup': 'tests/setup/testDatabase.ts',
+      'project-root-paths': 'system/database/connection.ts',
+      'unrelated-lifecycle': 'tests/helpers/workflow.ts',
+      'valid-export': 'tests/setup/testDatabase.ts',
+      'valid-import': 'tests/integration/database.test.ts',
+      'e2e-select': 'e2e/users.test.ts',
+      'e2e-insert': 'e2e/users.test.ts',
+      'e2e-update': 'e2e/users.test.ts',
+      'e2e-delete': 'e2e/users.test.ts',
+      'e2e-truncate': 'e2e/users.test.ts',
+      'before-all-env': 'tests/integration/orders.test.ts',
+      'concurrent-unmanaged': 'tests/unit/pure.test.ts',
+    },
+  },
+  {
+    messages: [
+      'Test database infrastructure is available only from tests/setup/testDatabase.ts or tests/setup/testDatabase.bootstrap.ts.',
+    ],
+    entries: {
+      'infrastructure-other-harness': 'tests/setup/otherHarness.ts',
+      'infrastructure-package-setup': 'packages/orders/tests/setup/testDatabase.ts',
+    },
+  },
+  {
+    messages: [
+      'Test database infrastructure is available only from tests/setup/testDatabase.ts or tests/setup/testDatabase.bootstrap.ts.',
+      'Only tests/setup/testDatabase.ts or tests/setup/testDatabase.bootstrap.ts may create a PostgreSQL container.',
+    ],
+    entries: { 'infrastructure-integration': 'tests/integration/database.test.ts' },
+  },
+  {
+    messages: [
+      'testDatabase.ts may export only useIsolatedTestDatabase.',
+      'Generic test database query interfaces are not allowed.',
+    ],
+    entries: { 'invalid-exports': 'tests/setup/testDatabase.ts' },
+  },
+  {
+    messages: ['Import only useIsolatedTestDatabase from tests/setup/testDatabase.ts.'],
+    entries: { 'invalid-import': 'tests/integration/database.test.ts' },
+  },
+  {
+    messages: [
+      'Do not use production DAO bindings from beforeAll when useIsolatedTestDatabase is active; arrange in beforeEach or the test body.',
+    ],
+    entries: {
+      'before-all-named': 'tests/integration/orders.test.ts',
+      'before-all-alias': 'tests/integration/orders.test.ts',
+      'before-all-namespace': 'tests/integration/orders.test.ts',
+      'before-all-hoisted': 'tests/integration/orders.test.ts',
+      'before-all-js-extension': 'tests/integration/orders.test.ts',
+    },
+  },
+  {
+    messages: ['Concurrent Bun tests are not allowed in files that use useIsolatedTestDatabase.'],
+    entries: {
+      'concurrent-aliases': 'tests/integration/orders.test.ts',
+      'concurrent-namespace': 'tests/integration/orders.test.ts',
+      'concurrent-hoisted': 'tests/integration/orders.test.ts',
+      'concurrent-escaped': 'tests/integration/orders.test.ts',
+    },
+  },
+]);
 
 test('test database boundaries reject unit-test setup imports and generic helpers without rejecting DML literals', async () => {
   const result = await runRule(
@@ -80,51 +81,4 @@ test('test database boundaries reject unit-test setup imports and generic helper
   expect(result).toContain('Unit tests must not import tests/setup/testDatabase.ts.');
   expect(result).toContain('Generic test database query interfaces are not allowed.');
   expect(result.join('\n')).not.toContain('SQL DML is not allowed');
-});
-
-test('test database boundaries allow DML-looking literals in e2e files', async () => {
-  await Promise.all(
-    ['e2e-select', 'e2e-insert', 'e2e-update', 'e2e-delete', 'e2e-truncate'].map(async (fixture) =>
-      expectAllowed(fixture, 'e2e/users.test.ts'),
-    ),
-  );
-});
-
-test('test database boundaries reject production DAO bindings in beforeAll when the managed hook is used', async () => {
-  const beforeAllMessage =
-    'Do not use production DAO bindings from beforeAll when useIsolatedTestDatabase is active; arrange in beforeEach or the test body.';
-
-  await Promise.all([
-    ...(
-      [
-        'before-all-named',
-        'before-all-alias',
-        'before-all-namespace',
-        'before-all-hoisted',
-        'before-all-js-extension',
-      ] as const
-    ).map(async (fixture) =>
-      expectRejected(fixture, 'tests/integration/orders.test.ts', beforeAllMessage),
-    ),
-    expectAllowed('before-all-env', 'tests/integration/orders.test.ts'),
-  ]);
-});
-
-test('test database boundaries reject concurrent Bun tests only in managed database test files', async () => {
-  const concurrentMessage =
-    'Concurrent Bun tests are not allowed in files that use useIsolatedTestDatabase.';
-
-  await Promise.all([
-    ...(
-      [
-        'concurrent-aliases',
-        'concurrent-namespace',
-        'concurrent-hoisted',
-        'concurrent-escaped',
-      ] as const
-    ).map(async (fixture) =>
-      expectRejected(fixture, 'tests/integration/orders.test.ts', concurrentMessage),
-    ),
-    expectAllowed('concurrent-unmanaged', 'tests/unit/pure.test.ts'),
-  ]);
 });

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { replayCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
-import { environmentBoundaries } from '../../oxlint/environment-boundaries.ts';
+import { environmentBoundaries } from 'agent-quality-gate/internal/presets/config/oxlint/environment-boundaries.ts';
 
 const ruleId = 'config/environment-boundaries';
 

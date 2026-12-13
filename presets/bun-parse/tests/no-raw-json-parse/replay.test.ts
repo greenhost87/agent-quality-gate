@@ -1,6 +1,9 @@
+import {
+  itReports,
+  itScansFile,
+} from 'agent-quality-gate/internal/presets/_shared/tests/rule-replay.ts';
 import { describe, expect, it } from 'bun:test';
 
-import { replayCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 import { createBenchRuleContext } from 'agent-quality-gate/testing/oxlint';
 import { requireCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 import { HOT } from 'agent-quality-gate/testing/oxlint';
@@ -25,25 +28,12 @@ describe('no-raw-json-parse before skip', () => {
     expect(visitors.before?.()).toBeUndefined();
   });
 
-  it('does not skip when scanning via visitors', () => {
-    const createOnce = requireCreateOnceRule(noRawJsonParseBench.rule);
-    const context = createBenchRuleContext(noRawJsonParseBench.ruleId);
-    context.state.filename = '/bench/utils.ts';
-    context.state.code = 'JSON.parse("{}");\n';
-    const visitors = createOnce(context);
-    expect(visitors.before?.()).toBeUndefined();
+  itScansFile('does not skip when scanning via visitors', noRawJsonParseBench, {
+    filename: '/bench/utils.ts',
+    code: 'JSON.parse("{}");\n',
   });
 });
 
 describe('no-raw-json-parse reports', () => {
-  it('reports once per hot JSON.parse call', () => {
-    const result = replayCreateOnceRule({
-      ruleId: noRawJsonParseBench.ruleId,
-      rule: noRawJsonParseBench.rule,
-      cases: noRawJsonParseBench.cases,
-    });
-    const reports = result.cases[0]?.reports ?? [];
-    expect(reports.length).toBe(HOT);
-    expect(reports.every((report) => report.messageId === 'jsonParse')).toBe(true);
-  });
+  itReports('reports once per hot JSON.parse call', noRawJsonParseBench, 'jsonParse', HOT);
 });

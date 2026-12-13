@@ -1,3 +1,4 @@
+import { existingHooks, hooksWithStop } from './existing-hooks.ts';
 import { describe, expect, it } from 'bun:test';
 
 import { mcpServerConfig, wireMcpDocument } from '#system/scripts/install-local/wire-harnesses.ts';
@@ -55,21 +56,7 @@ describe('wireClaudeSettingsDocument', () => {
           allow: ['Bash(npm test *)', 'mcp__agent-quality-gate__verify'],
           deny: ['Bash(rm *)'],
         },
-        hooks: {
-          PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo pre' }] }],
-          Stop: [
-            { hooks: [{ type: 'command', command: './hooks/wezterm-notify.sh' }] },
-            {
-              hooks: [
-                {
-                  type: 'command',
-                  command: 'bun /existing/agent-quality-gate/claude/stop-hook.ts',
-                  timeout: 60,
-                },
-              ],
-            },
-          ],
-        },
+        hooks: existingHooks('claude'),
       },
       '/stable/stop-hook.js',
     );
@@ -78,15 +65,7 @@ describe('wireClaudeSettingsDocument', () => {
         allow: ['Bash(npm test *)', 'mcp__agent-quality-gate__verify'],
         deny: ['Bash(rm *)'],
       },
-      hooks: {
-        PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo pre' }] }],
-        Stop: [
-          { hooks: [{ type: 'command', command: './hooks/wezterm-notify.sh' }] },
-          {
-            hooks: [stopHookConfig('/stable/stop-hook.js')],
-          },
-        ],
-      },
+      hooks: hooksWithStop(stopHookConfig('/stable/stop-hook.js')),
     });
   });
 });

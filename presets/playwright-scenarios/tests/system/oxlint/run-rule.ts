@@ -4,6 +4,6 @@ import plugin from 'agent-quality-gate/internal/presets/playwright-scenarios/oxl
 
 const run = fixtureRuleRunner(plugin, resolve(import.meta.dir, '../../../.quality-fixtures'));
 
-export function runRule(fixture: string, sourceName = 'auth.scenario.pw.ts') {
+export async function runRule(fixture: string, sourceName = 'auth.scenario.pw.ts') {
   return run(fixture, 'tests/e2e/' + sourceName, 'playwright-scenarios/scenario-contract');
 }

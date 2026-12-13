@@ -5,11 +5,13 @@ import * as v from 'valibot';
 import {
   checkResultFromDiagnostics,
   emptyCheckResult,
+  mergeCheckResults,
   type CheckResult,
   type Diagnostic,
 } from './check-result.js';
 import type { ToolRunResult } from './execute-verify.js';
 import { combinedDupesSectionFromToolRun } from './fallow/split-diagnostics.js';
+import { checkTestDuplicates, type TestDuplicateOptions } from './fallow/test-duplicates.js';
 import { FallowLineSchema } from './fallow/source-location.js';
 import { isTestFilePath } from './test-file-path.js';
 
@@ -96,16 +98,14 @@ function copyDiagnostics(
 }
 
 /**
- * Copies of production code in tests, filtered in-process from the dupes
- * section of the shared second launch (`production: false` scope, so test
- * sources participate exactly like the former dedicated `fallow dupes` run).
- * Skipped when the project has no test files. A missing or malformed
- * section is an infrastructure failure, never a pass.
+ * Production copies use the original comparison. Only baseline compares
+ * tests with each other after normalizing literal values.
  */
-export async function checkTestProductionCopies(
+export async function checkTestClones(
   projectRoot: string,
   raw: ToolRunResult,
   directories: readonly string[] = [],
+  baseline?: TestDuplicateOptions,
 ): Promise<CheckResult> {
   if (!(await hasTestSources(projectRoot, directories))) {
     return emptyCheckResult();
@@ -121,7 +121,12 @@ export async function checkTestProductionCopies(
     );
   }
   const diagnostics = copyDiagnostics(parsed.output, directories);
-  return checkResultFromDiagnostics(diagnostics, {
+  const copies = checkResultFromDiagnostics(diagnostics, {
     hints: diagnostics.length > 0 ? [{ kind: 'builtin', id: 'code-duplication' }] : undefined,
   });
+  if (!baseline) return copies;
+  return mergeCheckResults(
+    copies,
+    await checkTestDuplicates(projectRoot, directories, baseline, dupes),
+  );
 }

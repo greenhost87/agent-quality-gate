@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { lintBaselineFixtures } from '../support/run-oxlint.ts';
+import { lintBaselineFixtures } from '../support/run-oxlint.integration.ts';
 
 test('Oxlint disable directives cannot suppress the AQG diagnostic', () => {
   const invalid = [

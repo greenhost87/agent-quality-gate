@@ -2,7 +2,7 @@ import noTrivialConstWrappers from 'agent-quality-gate/internal/presets/baseline
 
 import { benchCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 import type { BenchCreateOnceRuleInput } from 'agent-quality-gate/testing/oxlint';
-import { repeat } from 'agent-quality-gate/internal/presets/baseline/tests/support/hot-code.ts';
+import { repeat } from 'agent-quality-gate/testing/oxlint';
 
 export const noTrivialConstWrappersBench: BenchCreateOnceRuleInput = {
   name: 'no-trivial-const-wrappers',

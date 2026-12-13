@@ -1,0 +1,4 @@
+export function show(name: string): string {
+  let label = name.toUpperCase();
+  return label;
+}

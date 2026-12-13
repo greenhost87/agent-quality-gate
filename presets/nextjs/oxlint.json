@@ -2,7 +2,7 @@
   "categories": {
     "correctness": "off"
   },
-  "ignorePatterns": ["node_modules/**", ".*/**", "tests/**", ".quality-fixtures/**"],
+  "ignorePatterns": ["node_modules/**", ".*/**", ".quality-fixtures/**"],
   "plugins": ["nextjs"],
   "jsPlugins": [
     {

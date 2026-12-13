@@ -16,29 +16,11 @@ function runRule(
   });
 }
 
-function expectAllowed(relativePath: string, source: string): void {
-  const result = runRule(relativePath, source);
-  expect(result).toEqual([]);
+function expectAllowed(relativePath: string, source: string, rule?: string) {
+  expect(runRule(relativePath, source, rule)).toEqual([]);
 }
-
-function expectAllowedByRule(rule: string, relativePath: string, source: string): void {
-  const result = runRule(relativePath, source, rule);
-  expect(result).toEqual([]);
-}
-
-function expectRejected(relativePath: string, source: string, message: string): void {
-  const result = runRule(relativePath, source);
-  expect(result.join('\n')).toContain(message);
-}
-
-function expectRejectedByRule(
-  rule: string,
-  relativePath: string,
-  source: string,
-  message: string,
-): void {
-  const result = runRule(relativePath, source, rule);
-  expect(result.join('\n')).toContain(message);
+function expectRejected(relativePath: string, source: string, message: string, rule?: string) {
+  expect(runRule(relativePath, source, rule).join('\n')).toContain(message);
 }
 
 function sourceLines(...lines: string[]): string {
@@ -191,68 +173,67 @@ describe('database-sqlite test boundaries', () => {
   const rule = 'database-sqlite/test-boundaries';
 
   it('exposes only the managed hook from testDatabase', () => {
-    expectAllowedByRule(
-      rule,
+    expectAllowed(
       'tests/setup/testDatabase.ts',
       `export function useIsolatedTestDatabase(): void {}\n`,
-    );
-    expectRejectedByRule(
       rule,
+    );
+    expectRejected(
       'tests/setup/testDatabase.ts',
       `export function releaseDatabaseForTests(): void {}\n`,
       'testDatabase.ts may export only useIsolatedTestDatabase.',
-    );
-    expectRejectedByRule(
       rule,
+    );
+    expectRejected(
       'tests/integration/orders.test.ts',
       `import { releaseDatabaseForTests } from '@/tests/setup/testDatabase';\n`,
       'Import only useIsolatedTestDatabase from tests/setup/testDatabase.ts.',
-    );
-    expectRejectedByRule(
       rule,
+    );
+    expectRejected(
       'tests/integration/orders.test.ts',
       `import { createTestDatabase } from '@/tests/setup/test-database';\n`,
       'Import only useIsolatedTestDatabase from tests/setup/testDatabase.ts.',
+      rule,
     );
   });
 
   it('keeps migration and connection test controls inside the managed setup', () => {
     const message =
       'SQLite migration and test connection infrastructure is available only from tests/setup/testDatabase.ts.';
-    expectRejectedByRule(
-      rule,
+    expectRejected(
       'tests/integration/orders.test.ts',
       `import { runDatabaseMigrations } from '@/system/database/migrate';\n`,
       message,
-    );
-    expectRejectedByRule(
       rule,
+    );
+    expectRejected(
       'tests/integration/orders.test.ts',
       `import { installDatabaseForTests } from '@/system/database/connection';\n`,
       message,
-    );
-    expectRejectedByRule(
       rule,
+    );
+    expectRejected(
       'tests/integration/orders.test.ts',
       sourceLines(
         `import * as connection from '@/system/database/connection';`,
         'connection.installDatabaseForTests(database);',
       ),
       message,
-    );
-    expectRejectedByRule(
       rule,
+    );
+    expectRejected(
       'tests/unit/orders.test.ts',
       `import { useIsolatedTestDatabase } from '@/tests/setup/testDatabase';\n`,
       'Unit tests must not import tests/setup/testDatabase.ts.',
+      rule,
     );
   });
 
   it('rejects concurrent Bun tests only when the managed hook is active', () => {
     const message =
       'Concurrent Bun tests are not allowed in files that use useIsolatedTestDatabase.';
-    expectRejectedByRule(
-      rule,
+    expectRejected(
       'tests/integration/orders.test.ts',
       sourceLines(
         `import { test as scenario } from 'bun:test';`,
@@ -261,9 +242,9 @@ describe('database-sqlite test boundaries', () => {
         `scenario.concurrent('x', () => {});`,
       ),
       message,
-    );
-    expectRejectedByRule(
       rule,
+    );
+    expectRejected(
       'tests/integration/orders.test.ts',
       sourceLines(
         `import * as bunTest from 'bun:test';`,
@@ -272,11 +253,12 @@ describe('database-sqlite test boundaries', () => {
         `bunTest.describe.concurrent('x', () => {});`,
       ),
       message,
-    );
-    expectAllowedByRule(
       rule,
+    );
+    expectAllowed(
       'tests/unit/math.test.ts',
       sourceLines(`import { test } from 'bun:test';`, `test('x', () => {});`),
+      rule,
     );
   });
 });

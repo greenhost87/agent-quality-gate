@@ -16,7 +16,7 @@ import { fallowExecutablePath, lintToolPath } from '#system/gate/run/verify-tool
 import { SHIPPED_PRESET_NAMES } from '#system/presets/preset-catalog.ts';
 import { createEnv, getOptionalEnv } from '#system/gate/read-env/read-env.ts';
 import { useIsolatedAgentQualityGateHome } from '../support/isolated-home.ts';
-import { useTrackedTempDirectories } from '../support/tracked-temp-directories.ts';
+import { useTrackedTempDirectories } from '../support/tracked-temp-directories.integration.ts';
 import { processOutput } from '../support/process-output.ts';
 import { fixturePath, readFixture } from '../support/fixture-files.ts';
 import { mcpToolResultText } from './mcp-tool-text.js';
@@ -97,11 +97,11 @@ async function writePresetVerifyEntry(cwd: string): Promise<void> {
 
 describe('release package', () => {
   it('keeps Pi optional and excludes the managed analyzers from the package', async () => {
-    const manifest: {
-      dependencies?: Record<string, unknown>;
-      peerDependencies?: Record<string, unknown>;
-    } = JSON.parse(
-      await readTextFile(join(consumer, 'node_modules', 'agent-quality-gate', 'package.json')),
+    const manifest = v.parse(
+      v.looseObject({ dependencies: v.record(v.string(), v.string()) }),
+      JSON.parse(
+        await readTextFile(join(consumer, 'node_modules', 'agent-quality-gate', 'package.json')),
+      ),
     );
     expect(manifest).toMatchObject({
       peerDependencies: {
@@ -225,31 +225,15 @@ describe('release package', () => {
       await symlink(join(root, 'node_modules', name), join(cwd, 'node_modules', name));
     }
     await writePresetVerifyEntry(cwd);
-    await copyFile(
-      fixturePath(FIXTURES_ROOT, 'installed-verify', 'run-installed-verify.ts'),
-      join(cwd, 'run-installed-verify.ts'),
-    );
-
-    const run = await runCommand('bun', ['run-installed-verify.ts'], cwd);
-    expect(run.exitCode).toBe(0);
+    await runConsumerVerify(cwd, 'installed-verify');
   });
 
   it('enforces no-inline-multiline-test-data without activating a preset', async () => {
     const cwd = await createConsumerProject();
     await writePresetVerifyEntry(cwd);
-    await mkdir(join(cwd, 'tests'), { recursive: true });
-    await copyFile(
-      fixturePath(FIXTURES_ROOT, 'inline-consumer-violation', 'tests/example.test.ts'),
-      join(cwd, 'tests', 'example.test.ts'),
-    );
+    await copyConsumerFile(cwd, 'inline-consumer-violation', 'tests/example.test.ts');
 
-    await copyFile(
-      fixturePath(FIXTURES_ROOT, 'inline-consumer-verify', 'run-inline-consumer-verify.ts'),
-      join(cwd, 'run-inline-consumer-verify.ts'),
-    );
-
-    const run = await runCommand('bun', ['run-inline-consumer-verify.ts'], cwd);
-    expect(run.exitCode).toBe(0);
+    await runConsumerVerify(cwd, 'inline-consumer-verify');
   });
 
   it('installs check modules for optional shipped presets', async () => {
@@ -266,7 +250,7 @@ describe('release package', () => {
     );
     const scenarios = join(installedPackage, 'dist', 'presets', 'playwright-scenarios');
     const manifest = await readTextFile(join(scenarios, 'manifest.json'));
-    expect(JSON.parse(manifest).requires).toEqual(['playwright']);
+    expect(JSON.parse(manifest)).toMatchObject({ requires: ['playwright'] });
     await readTextFile(join(scenarios, 'check.js'));
     await readTextFile(join(scenarios, 'oxlint', 'playwright-scenarios.js'));
     await readTextFile(join(scenarios, 'examples', 'tests', 'support', 'aqg-scenario.helpers.ts'));
@@ -275,21 +259,27 @@ describe('release package', () => {
 
 const extra = 'release-install-smoke';
 
+async function copyConsumerFile(cwd: string, fixture: string, path: string) {
+  const target = join(cwd, path);
+  await mkdir(dirname(target), { recursive: true });
+  await copyFile(fixturePath(FIXTURES_ROOT, fixture, path), target);
+}
+
+async function runConsumerVerify(cwd: string, fixture: string) {
+  const entry = 'run-' + fixture + '.ts';
+  await copyConsumerFile(cwd, fixture, entry);
+  const run = await runCommand('bun', [entry], cwd);
+  expect(run.exitCode).toBe(0);
+}
+
 async function runVerifyThroughBundle(
   bundle: 'cursor' | 'claude' | 'codex',
   clientName: string,
   packageRoot = join(consumer, 'node_modules', 'agent-quality-gate'),
 ): Promise<void> {
   const cwd = await createConsumerProject();
-  await mkdir(join(cwd, 'src'), { recursive: true });
-  await copyFile(
-    fixturePath(FIXTURES_ROOT, 'installed-mcp-verify', 'src/index.ts'),
-    join(cwd, 'src', 'index.ts'),
-  );
-  await copyFile(
-    fixturePath(FIXTURES_ROOT, 'installed-mcp-verify', 'tsconfig.json'),
-    join(cwd, 'tsconfig.json'),
-  );
+  await copyConsumerFile(cwd, 'installed-mcp-verify', 'src/index.ts');
+  await copyConsumerFile(cwd, 'installed-mcp-verify', 'tsconfig.json');
   const home = getOptionalEnv('AGENT_QUALITY_GATE_HOME');
   if (home === undefined) {
     throw new Error('AGENT_QUALITY_GATE_HOME must be set by useIsolatedAgentQualityGateHome');

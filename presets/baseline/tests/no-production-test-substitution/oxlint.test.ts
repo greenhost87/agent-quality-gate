@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { lintBaselineFixtures } from '../support/run-oxlint.ts';
+import { lintBaselineFixtures } from '../support/run-oxlint.integration.ts';
 
 test('rejects real module replacements and mutations but allows external boundaries and local bindings', () => {
   const invalid = 'invalid/tests/behavior.test.ts';
