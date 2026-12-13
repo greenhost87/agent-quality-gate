@@ -6,3 +6,16 @@ export function isTestFilePath(path: string, directories: readonly string[] = []
   const normalized = path.replaceAll('\\', '/').replace(/^\.\//u, '');
   return TEST_PATH.test(normalized) || directories.some((dir) => normalized.startsWith(dir + '/'));
 }
+
+export function testFileGlobs(directories: readonly string[], prefix = '') {
+  const extensions = '.{js,jsx,ts,tsx,cjs,mjs,cts,mts}';
+  const additional = directories.map((dir) => prefix + dir + '/**/*' + extensions);
+  return {
+    additional,
+    files: [
+      prefix + '**/*.{test,spec,pw}' + extensions,
+      prefix + '**/{test,tests,spec,specs,__tests__,e2e}/**/*' + extensions,
+      ...additional,
+    ],
+  };
+}

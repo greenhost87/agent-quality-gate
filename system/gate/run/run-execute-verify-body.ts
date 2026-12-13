@@ -23,6 +23,7 @@ import {
 } from '#system/config/verify-config-files/verify-config-files.js';
 import { invalidProjectRelativeEntries } from '#system/config/entries/entries.js';
 
+import { checkLowSignalTests } from './fallow/low-signal-tests.js';
 import { fallowToolRun } from './fallow/tool-run.js';
 import {
   checkResultFromFallowCombinedBoundariesToolRun,
@@ -408,6 +409,13 @@ async function runExecuteVerifyBody(
         preflight.activated,
         request.presetConfig ?? {},
       );
+      if (preflight.contract.names.includes('test-quality')) {
+        checks.push(
+          scoped(
+            await checkLowSignalTests(run, projectRoot, ignorePatterns, request.testDirectories),
+          ),
+        );
+      }
       return ui === undefined ? checks : [...checks, ui];
     } catch (error) {
       return throwInternalVerifyFailure(error instanceof Error ? error : String(error));

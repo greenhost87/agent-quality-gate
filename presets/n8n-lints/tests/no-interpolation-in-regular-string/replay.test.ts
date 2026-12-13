@@ -7,7 +7,7 @@ import { describe } from 'bun:test';
 
 import { HOT } from 'agent-quality-gate/testing/oxlint';
 
-import { readRuleFixture } from 'agent-quality-gate/internal/presets/n8n-lints/tests/support/read-rule-fixture.ts';
+import { readRuleFixture } from 'agent-quality-gate/internal/presets/_shared/tests/read-rule-fixture.ts';
 import { noInterpolationInRegularStringBench } from './bench.ts';
 
 describe('no-interpolation-in-regular-string visitors', () => {

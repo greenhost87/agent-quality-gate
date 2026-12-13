@@ -146,37 +146,32 @@ describe.serial('followUpForSettledResult hints', () => {
     });
   }
 
-  it('writes the unified bun-parse hint and removes the legacy example for handmade JSON', async () => {
-    const projectRoot = await makeTempDirectory('aqg-follow-up-handmade-json-file-');
-    const legacyExamplePath = join(projectRoot, '.aqg', 'parse_example.ts');
-    await mkdir(join(projectRoot, '.aqg'), { recursive: true });
-    await writeTextFile(legacyExamplePath, 'legacy example');
-    const message = await runHintFixture(projectRoot, 'handmade-json', 'handmade-json-types.txt');
-    expect(message).toContain('hint:bun-parse-json');
-    expect(message).not.toContain('hint:bun-parse-handmade-json');
-    expect(existsSync(legacyExamplePath)).toBe(false);
-    const hintPath = join(
-      projectRoot,
-      '.aqg',
-      'hints',
-      'presets',
-      'bun-parse',
-      'bun-parse-json.md',
+  for (const directory of [false, true]) {
+    it(
+      directory
+        ? 'keeps the JSON hint when legacy cleanup fails'
+        : 'removes the legacy example and writes the unified JSON hint',
+      async () => {
+        const projectRoot = await makeTempDirectory('aqg-follow-up-handmade-json-');
+        const legacy = join(projectRoot, '.aqg', 'parse_example.ts');
+        await mkdir(directory ? legacy : join(projectRoot, '.aqg'), { recursive: true });
+        if (!directory) await writeTextFile(legacy, 'legacy example');
+        const message = await runHintFixture(
+          projectRoot,
+          'handmade-json',
+          'handmade-json-types.txt',
+        );
+        expect(message).toContain('hint:bun-parse-json');
+        expect(message).not.toContain('hint:bun-parse-handmade-json');
+        expect(existsSync(legacy)).toBe(directory);
+        await expectHintFile(projectRoot, 'presets/bun-parse/bun-parse-json', [
+          'Use Valibot runtime schemas',
+          'infer TypeScript types',
+          'safeParse',
+        ]);
+      },
     );
-    const body = await readTextFile(hintPath);
-    expect(body).toContain('Use Valibot runtime schemas');
-    expect(body).toContain('infer TypeScript types');
-    expect(body).toContain('safeParse');
-  });
-
-  it('ignores legacy parse example cleanup failures', async () => {
-    const projectRoot = await makeTempDirectory('aqg-follow-up-handmade-json-cleanup-');
-    const legacyExamplePath = join(projectRoot, '.aqg', 'parse_example.ts');
-    await mkdir(legacyExamplePath, { recursive: true });
-    const message = await runHintFixture(projectRoot, 'handmade-json', 'handmade-json-types.txt');
-    expect(message).toContain('hint:bun-parse-json');
-    expect(existsSync(legacyExamplePath)).toBe(true);
-  });
+  }
 
   it('writes the bun-parse-json hint when raw JSON diagnostics appear', async () => {
     const projectRoot = await makeTempDirectory('aqg-follow-up-raw-json-hint-');

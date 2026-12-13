@@ -40,6 +40,15 @@ async function select(
   );
 }
 
+function expectSelection(
+  selected: Awaited<ReturnType<typeof select>>,
+  id: string,
+  messages: string[],
+) {
+  expect(selected.selectedGroupId).toBe(id);
+  expect(selected.result?.diagnostics.map((item) => item.message)).toEqual(messages);
+}
+
 test('preset UI findings wait behind lint by default and respect UI-first order', async () => {
   const lint = {
     result: { ...finding('lint', undefined), deferredCount: 1 },
@@ -57,12 +66,10 @@ test('preset UI findings wait behind lint by default and respect UI-first order'
 
 test('e2e findings wait until UI checks pass', async () => {
   const selected = await select([finding('ui', 'ui'), finding('e2e', 'e2e')]);
-  expect(selected.selectedGroupId).toBe('ui');
-  expect(selected.result?.diagnostics.map((item) => item.message)).toEqual(['ui']);
+  expectSelection(selected, 'ui', ['ui']);
 
   const e2e = await select([finding('e2e', 'e2e')]);
-  expect(e2e.selectedGroupId).toBe('e2e');
-  expect(e2e.result?.diagnostics.map((item) => item.message)).toEqual(['e2e']);
+  expectSelection(e2e, 'e2e', ['e2e']);
 });
 
 test('preset boundaries join the selected boundary plugin and keep deferred counts', async () => {
@@ -75,8 +82,7 @@ test('preset boundaries join the selected boundary plugin and keep deferred coun
     [finding('boundary', 'boundaries'), { ...finding('ui', 'ui'), deferredCount: 1 }],
     lint,
   );
-  expect(selected.selectedGroupId).toBe('boundaries:database');
-  expect(selected.result?.diagnostics.map((item) => item.message)).toEqual(['plugin', 'boundary']);
+  expectSelection(selected, 'boundaries:database', ['plugin', 'boundary']);
   expect(selected.result?.deferredCount).toBe(4);
 });
 
@@ -149,7 +155,7 @@ test('a failed stock UI check does not hide earlier preset boundary findings', a
     ['boundaries', 'lint', 'ui'],
     Promise.resolve({ result: [finding('boundary', 'boundaries')], ms: 0 }),
   );
-  expect(selected.result?.diagnostics.map((item) => item.message)).toEqual(['plugin', 'boundary']);
+  expectSelection(selected, 'boundaries:database', ['plugin', 'boundary']);
 });
 
 test('warnings in an omitted group cannot leak through another successful group', async () => {

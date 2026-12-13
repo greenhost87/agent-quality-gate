@@ -30,10 +30,9 @@ afterEach(async () => {
       }
     }
   } finally {
+    const directories = temporaryDirectories.splice(0);
     await Promise.all(
-      temporaryDirectories.splice(0).map(async (directory) => {
-        await rm(directory, { recursive: true, force: true });
-      }),
+      directories.map(async (directory) => rm(directory, { recursive: true, force: true })),
     );
   }
 });

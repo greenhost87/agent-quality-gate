@@ -108,14 +108,6 @@ export function useExecuteVerifyProjects(): {
     );
   }
 
-  async function runCommand(
-    command: string,
-    args: readonly string[],
-    cwd: string,
-  ): Promise<{ exitCode: number; stderr: string; stdout: string }> {
-    return await runTestCommand(command, args, cwd);
-  }
-
   async function initializeGitRepository(cwd: string): Promise<void> {
     for (const args of [
       ['init', '--quiet', '--template='],
@@ -131,7 +123,7 @@ export function useExecuteVerifyProjects(): {
         'Initial',
       ],
     ]) {
-      const result = await runCommand('git', args, cwd);
+      const result = await runTestCommand('git', args, cwd);
       if (result.exitCode !== 0) {
         throw new Error(result.stderr);
       }
@@ -144,6 +136,6 @@ export function useExecuteVerifyProjects(): {
     makeTempDirectory,
     runVerifyWithLauncher,
     initializeGitRepository,
-    runCommand,
+    runCommand: runTestCommand,
   };
 }

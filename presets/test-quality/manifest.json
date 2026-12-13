@@ -13,6 +13,7 @@
           "**/{test,tests,spec,specs,__tests__,e2e}/**/*.{js,jsx,ts,tsx,cjs,mjs,cts,mts}"
         ],
         "rules": {
+          "test-quality/require-expect-matcher": "error",
           "test-quality/no-unit-io": "error",
           "test-quality/no-test-install": "error",
           "test-quality/no-trivial-assertion": "error",

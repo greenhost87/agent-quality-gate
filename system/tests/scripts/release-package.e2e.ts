@@ -6,7 +6,6 @@ import { readTextFile, writeTextFile, writeJsonFile } from '#system/process/file
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { beforeAll, describe, expect, it } from 'bun:test';
-import { spawn } from 'bun';
 import * as v from 'valibot';
 
 import packageJson from '#package' with { type: 'json' };
@@ -17,7 +16,7 @@ import { SHIPPED_PRESET_NAMES } from '#system/presets/preset-catalog.ts';
 import { createEnv, getOptionalEnv } from '#system/gate/read-env/read-env.ts';
 import { useIsolatedAgentQualityGateHome } from '../support/isolated-home.ts';
 import { useTrackedTempDirectories } from '../support/tracked-temp-directories.integration.ts';
-import { processOutput } from '../support/process-output.ts';
+import { runTestCommand } from '../support/run-command.ts';
 import { fixturePath, readFixture } from '../support/fixture-files.ts';
 import { mcpToolResultText } from './mcp-tool-text.js';
 
@@ -30,7 +29,7 @@ beforeAll(async () => {
   // Each project gets its own files and uses the same installed archive.
   consumer = join(agentQualityGateHome(), 'consumer');
   await writeConsumerManifest(consumer);
-  const install = await runCommand(
+  const install = await runTestCommand(
     'bun',
     ['add', '--config=' + join(REPO_ROOT, 'bunfig.toml'), '--dev', RELEASE_PACKAGE],
     consumer,
@@ -53,20 +52,6 @@ const RELEASE_PACKAGE = join(
   `agent-quality-gate-${packageJson.version}.tgz`,
 );
 const { makeTempDirectory } = useTrackedTempDirectories();
-
-async function runCommand(
-  command: string,
-  args: readonly string[],
-  cwd: string,
-): Promise<{ exitCode: number; stderr: string; stdout: string }> {
-  const child = spawn([command, ...args], {
-    cwd,
-    env: createEnv({}),
-    stderr: 'pipe',
-    stdout: 'pipe',
-  });
-  return await processOutput(child);
-}
 
 async function writeConsumerManifest(
   cwd: string,
@@ -188,7 +173,7 @@ describe('release package', () => {
       join(cwd, 'shared-types.ts'),
       await readFixture(FIXTURES_ROOT, 'shared-types', 'shared-types.ts'),
     );
-    const typecheck = await runCommand(
+    const typecheck = await runTestCommand(
       'bun',
       [
         join(REPO_ROOT, 'node_modules/typescript/bin/tsc'),
@@ -210,7 +195,7 @@ describe('release package', () => {
       fixturePath(FIXTURES_ROOT, 'shared-api-runner.ts'),
       join(cwd, 'shared-api-runner.ts'),
     );
-    const apiRun = await runCommand('bun', ['shared-api-runner.ts'], cwd);
+    const apiRun = await runTestCommand('bun', ['shared-api-runner.ts'], cwd);
     expect(apiRun.exitCode, apiRun.stderr).toBe(0);
   });
 
@@ -268,7 +253,7 @@ async function copyConsumerFile(cwd: string, fixture: string, path: string) {
 async function runConsumerVerify(cwd: string, fixture: string) {
   const entry = 'run-' + fixture + '.ts';
   await copyConsumerFile(cwd, fixture, entry);
-  const run = await runCommand('bun', [entry], cwd);
+  const run = await runTestCommand('bun', [entry], cwd);
   expect(run.exitCode).toBe(0);
 }
 

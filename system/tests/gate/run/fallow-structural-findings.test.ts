@@ -149,6 +149,9 @@ test('process failure is retained instead of interpreted as no findings', () => 
     { exitCode: 2, stdout: '', stderr: 'analyzer crashed' },
     rules(),
   );
-  expect(result.exitCode).toBe(2);
-  expect(result.failures?.[0]?.message).toBe('analyzer crashed');
+  expect(result).toMatchObject({
+    exitCode: 2,
+    diagnostics: [],
+    failures: [{ message: 'analyzer crashed' }],
+  });
 });

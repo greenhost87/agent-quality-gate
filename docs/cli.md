@@ -92,6 +92,8 @@ projects:
     presets: [test-quality]
 ```
 
+The [static checks](../presets/test-quality/README.md) run Oxlint and Fallow without executing tests or mutations. Fallow reports low-signal tests as warnings. In the AQG repository, run `bun run test:quality --lint-only` for the static report. Add `--json` for structured output or `--strict` to fail on any finding.
+
 The following commands run project code in the current package. Run them in a trusted checkout. They work independently of project registration. They do not run during automatic verification.
 
 ### Measure direct operations

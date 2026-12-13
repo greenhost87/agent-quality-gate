@@ -8,23 +8,13 @@ const customMessage =
 const importMessage =
   'Do not import custom from valibot. Prefer structural schemas (object, union, lazy, pipe + check).';
 
-async function violations(fixture: string) {
-  return runRule(`no-valibot-custom/invalid/${fixture}`, 'schema.ts', rule);
+for (const [fixture, expected] of Object.entries({
+  'invalid/namespace-custom': [customMessage, customMessage],
+  'invalid/named-custom-call': [importMessage, customMessage],
+  'invalid/named-custom-import': [importMessage],
+  'valid/structural-schema': [],
+})) {
+  test('no-valibot-custom ' + fixture, async () => {
+    expect(await runRule('no-valibot-custom/' + fixture, 'schema.ts', rule)).toEqual(expected);
+  });
 }
-
-test('no-valibot-custom reports each namespace v.custom call once', async () => {
-  expect(await violations('namespace-custom')).toEqual([customMessage, customMessage]);
-});
-
-test('no-valibot-custom rejects named custom() calls', async () => {
-  expect(await violations('named-custom-call')).toEqual([importMessage, customMessage]);
-});
-
-test('no-valibot-custom rejects importing custom even without a call', async () => {
-  expect(await violations('named-custom-import')).toEqual([importMessage]);
-});
-
-test('no-valibot-custom allows a field named custom validated by pipe and check', async () => {
-  const result = await runRule('no-valibot-custom/valid/structural-schema', 'schema.ts', rule);
-  expect(result).toEqual([]);
-});
