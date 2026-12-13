@@ -1,0 +1,11 @@
+{
+  "args": "args = [\n  \"mcp\", # preserve this\n]",
+  "cases": [
+    "[mcp_servers.agent-quality-gate]\nargs = [\n  \"mcp\", # preserve this\n]",
+    "mcp_servers.agent-quality-gate.command = \"old\" # runner\nmcp_servers.agent-quality-gate.args = [\n  \"mcp\", # preserve this\n]",
+    "[mcp_servers]\nagent-quality-gate.args = [\n  \"mcp\", # preserve this\n]",
+    "[mcp_servers]\nagent-quality-gate = {command=\"old\", enabled=true, args = [\n  \"mcp\", # preserve this\n]} # owner",
+    "mcp_servers = { \"agent-quality-gate\" = { args = [\n  \"mcp\", # preserve this\n] } }",
+    "mcp_servers.agent-quality-gate = { args = [\n  \"mcp\", # preserve this\n] }"
+  ]
+}

@@ -2,7 +2,7 @@ import noUselessExportedTypeAliases from 'agent-quality-gate/internal/presets/ba
 
 import { benchCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 import type { BenchCreateOnceRuleInput } from 'agent-quality-gate/testing/oxlint';
-import { repeat } from 'agent-quality-gate/internal/presets/baseline/tests/support/hot-code.ts';
+import { repeat } from 'agent-quality-gate/testing/oxlint';
 
 export const noUselessExportedTypeAliasesBench: BenchCreateOnceRuleInput = {
   name: 'no-useless-exported-type-aliases',

@@ -50,4 +50,4 @@ export type {
   PresetOxlintOverride,
   PresetVerifyContext,
 } from '../system/presets/preset-contract.types.js';
-export { createEnv, getOptionalEnv } from '../system/gate/read-env/read-env.js';
+export { createEnv, getOptionalEnv, setEnv } from '../system/gate/read-env/read-env.js';

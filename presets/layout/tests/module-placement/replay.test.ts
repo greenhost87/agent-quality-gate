@@ -1,57 +1,40 @@
-import { describe, expect, it } from 'bun:test';
+import {
+  itReports,
+  itReplays,
+  itSkipsFile,
+  itRegistersTypedVisitors,
+} from 'agent-quality-gate/internal/presets/_shared/tests/rule-replay.ts';
+import { describe } from 'bun:test';
 
-import { replayCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
-import { createBenchRuleContext } from 'agent-quality-gate/testing/oxlint';
-import { requireCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
-
-import { itRegistersTypedVisitors } from 'agent-quality-gate/internal/presets/layout/tests/support/expect-typed-visitors.ts';
 import { modulePlacementBench } from './bench.ts';
 
 describe('module-placement visitors', () => {
   itRegistersTypedVisitors(
-    modulePlacementBench.rule,
-    modulePlacementBench.ruleId,
+    modulePlacementBench,
     ['Program'],
     [{ directories: ['system'], rootExceptions: {} }],
   );
 
-  it('skips when directories are empty', () => {
-    const createOnce = requireCreateOnceRule(modulePlacementBench.rule);
-    const context = createBenchRuleContext(modulePlacementBench.ruleId);
-    context.state.filename = '/bench/system/orders.ts';
-    context.state.options = [{ directories: [], rootExceptions: {} }];
-    const visitors = createOnce(context);
-    expect(visitors.before?.()).toBe(false);
-    expect(context.state.reports).toEqual([]);
-  });
+  itSkipsFile('skips when directories are empty', modulePlacementBench, '/bench/system/orders.ts', [
+    { directories: [], rootExceptions: {} },
+  ]);
 });
 
 describe('module-placement reports', () => {
-  it('reports once for a misplaced module on hot-misplaced', () => {
-    const result = replayCreateOnceRule({
-      ruleId: modulePlacementBench.ruleId,
-      rule: modulePlacementBench.rule,
-      cases: modulePlacementBench.cases,
-    });
-    const reports = result.cases[0]?.reports ?? [];
-    expect(reports.length).toBe(1);
-    expect(reports[0]?.messageId).toBe('placement');
-  });
+  itReports(
+    'reports once for a misplaced module on hot-misplaced',
+    modulePlacementBench,
+    'placement',
+    1,
+  );
 
-  it('allows nested concern placement', () => {
-    const result = replayCreateOnceRule({
-      ruleId: modulePlacementBench.ruleId,
-      rule: modulePlacementBench.rule,
-      cases: [
-        {
-          name: 'nested',
-          filename: '/bench/system/orders/service.ts',
-          cwd: '/bench',
-          options: [{ directories: ['system'], rootExceptions: {} }],
-          code: 'export function run(): void {}\n',
-        },
-      ],
-    });
-    expect(result.cases[0]?.reports).toEqual([]);
-  });
+  itReplays('allows nested concern placement', modulePlacementBench, [
+    {
+      name: 'nested',
+      filename: '/bench/system/orders/service.ts',
+      cwd: '/bench',
+      options: [{ directories: ['system'], rootExceptions: {} }],
+      code: 'export function run(): void {}\n',
+    },
+  ]);
 });

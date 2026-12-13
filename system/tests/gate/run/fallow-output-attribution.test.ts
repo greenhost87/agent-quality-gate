@@ -4,7 +4,7 @@ import structural from './fixtures/fallow-structural-findings.json' with { type:
 import { checkResultFromFallowCombinedHygieneToolRun } from '#system/gate/run/fallow/json-diagnostics.ts';
 import type { ToolRunResult } from '#system/gate/run/execute-verify.ts';
 
-function combinedRun(check: Record<string, unknown>): ToolRunResult {
+function combinedRun(check: object): ToolRunResult {
   return {
     exitCode: 0,
     stdout: JSON.stringify({

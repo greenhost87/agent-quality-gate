@@ -12,11 +12,11 @@ import {
   fallowConfigPathForProject,
   verifyFallowConfigPathForProject,
 } from '#system/config/project-artifacts.ts';
-import { setEnv } from '#system/gate/read-env/read-env.ts';
+import { getOptionalEnv, setEnv } from '#system/gate/read-env/read-env.ts';
 
 describe('Agent Quality Gate paths', () => {
   it('uses the home environment override and default', () => {
-    const previous = process.env.AGENT_QUALITY_GATE_HOME;
+    const previous = getOptionalEnv('AGENT_QUALITY_GATE_HOME');
     try {
       setEnv('AGENT_QUALITY_GATE_HOME', '/tmp/aqg-home-override');
       expect(agentQualityGateHome()).toBe('/tmp/aqg-home-override');

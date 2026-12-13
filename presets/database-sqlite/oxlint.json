@@ -18,13 +18,5 @@
     "aqg/no-oxlint-disable-directives": "error",
     "database-sqlite/boundaries": "error",
     "database-sqlite/test-boundaries": "error"
-  },
-  "overrides": [
-    {
-      "files": ["tests/system/oxlint/database-sqlite.test.ts"],
-      "rules": {
-        "database-sqlite/boundaries": "off"
-      }
-    }
-  ]
+  }
 }

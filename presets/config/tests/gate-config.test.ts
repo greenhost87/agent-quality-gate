@@ -18,10 +18,13 @@ describe('config preset gate config', () => {
   });
 
   it('rejects unsafe and non-TypeScript paths', () => {
-    expect(parsePresetConfig({ environmentPath: '/tmp/environment.ts' })).toBeUndefined();
-    expect(parsePresetConfig({ environmentPath: '../environment.ts' })).toBeUndefined();
-    expect(parsePresetConfig({ environmentPath: 'src\\environment.ts' })).toBeUndefined();
-    expect(parsePresetConfig({ environmentPath: 'src/environment.js' })).toBeUndefined();
+    for (const environmentPath of [
+      '/tmp/environment.ts',
+      '../environment.ts',
+      'src\\environment.ts',
+      'src/environment.js',
+    ])
+      expect(parsePresetConfig({ environmentPath })).toBeUndefined();
   });
 
   it('configures the boundary rule and managed file destination together', () => {

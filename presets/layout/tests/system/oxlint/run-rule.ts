@@ -4,7 +4,7 @@ import plugin from 'agent-quality-gate/internal/presets/layout/oxlint/module-pla
 
 const run = fixtureRuleRunner(plugin, resolve(import.meta.dir, '../../../.quality-fixtures'));
 
-export function runRule(fixture: string, entry: string, options?: ModulePlacementOptions) {
+export async function runRule(fixture: string, entry: string, options?: ModulePlacementOptions) {
   return run(fixture, entry, 'module-placement/module-placement', options ? [options] : []);
 }
 export const piForemanOptions: ModulePlacementOptions = {

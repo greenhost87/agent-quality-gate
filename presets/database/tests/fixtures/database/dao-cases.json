@@ -1,0 +1,185 @@
+[
+  {
+    "messages": [
+      "Import the database driver only from system/database or tests/setup/testDatabase.ts or tests/setup/testDatabase.bootstrap.ts."
+    ],
+    "entries": {
+      "pg-import-outside": "system/orders/service.ts",
+      "nested-pg-import": "system/orders/service.ts",
+      "escaped-driver-import": "system/orders/service.ts",
+      "pg-driver-seed": "tests/setup/seedPendingWorkflow.ts",
+      "pg-driver-package-test-database": "packages/orders/tests/setup/testDatabase.ts",
+      "pg-driver-service-test": "tests/orders/service.test.ts",
+      "pg-driver-specs-test": "specs/orders/service.test.ts",
+      "pg-driver-src-test": "src/orders/__tests__/service.ts"
+    }
+  },
+  {
+    "messages": ["Import sql only from production *.dao.ts database implementations."],
+    "entries": {
+      "sql-import-service": "system/orders/service.ts",
+      "sql-import-test": "tests/orders/service.test.ts",
+      "sql-pool-test-dao": "tests/database/orders.dao.ts"
+    }
+  },
+  {
+    "messages": [],
+    "entries": {
+      "sql-pool-dao": "system/database/orders/orders.dao.ts",
+      "function-scope-sql": "system/database/orders/orders.dao.ts",
+      "lifecycle-bootstrap": "system/bootstrap.ts",
+      "lifecycle-test-database": "tests/setup/testDatabase.ts",
+      "pg-driver-connection": "system/database/connection.ts",
+      "pg-driver-test-database": "tests/setup/testDatabase.ts",
+      "inline-dao-results": "system/database/orders/orders.dao.ts",
+      "sql-unsafe-managed-migrate": "system/database/migrate.ts",
+      "sql-unsafe-managed-test-database": "tests/setup/testDatabase.bootstrap.ts",
+      "unrelated-unsafe-property": "system/orders/service.ts",
+      "connection-inside": "system/database/connection.ts",
+      "connection-types-inside": "system/database/orders/connection.types.ts",
+      "dao-types-test": "tests/database/orders.dao.types.ts",
+      "dao-test-test": "tests/database/orders.dao.test.ts",
+      "dao-implementation": "system/database/orders/orders.dao.ts",
+      "dao-types": "system/database/orders/orders.dao.types.ts",
+      "dao-archive": "system/database/orders/orders.dao.archive.ts",
+      "migration-create": "migrations/000001-init.ts",
+      "migration-alter": "migrations/000002-alter.ts",
+      "managed-ddl-migrate": "system/database/migrate.ts",
+      "managed-ddl-test-database": "tests/setup/testDatabase.ts",
+      "dml-dao": "system/database/orders/orders.dao.ts",
+      "dml-service-test": "tests/orders/service.test.ts",
+      "dml-e2e": "e2e/users.test.ts",
+      "dao-type-reexport": "system/orders/service.ts"
+    }
+  },
+  {
+    "messages": ["Import sql instead of the removed getDatabase accessor."],
+    "entries": {
+      "legacy-get-database-dao": "system/database/orders/orders.dao.ts"
+    }
+  },
+  {
+    "messages": [
+      "Import only database lifecycle functions from system/database/connection outside system/database."
+    ],
+    "entries": {
+      "default-connection-import": "tests/database/orders.dao.ts",
+      "namespace-connection-import": "tests/database/orders.dao.ts",
+      "pool-create-import": "tests/database/orders.dao.ts"
+    }
+  },
+  {
+    "messages": ["Connection files must be inside system/database."],
+    "entries": {
+      "connection-outside-orders": "system/orders/connection.ts",
+      "connection-outside-fixtures": "tests/fixtures/connection.types.ts"
+    }
+  },
+  {
+    "messages": [
+      "Keep the migration runner in system/database/migrate.ts; do not create satellite files such as migrate-cli.ts or migrate.types.ts."
+    ],
+    "entries": {
+      "migrate-types-split": "system/database/migrate.types.ts",
+      "migrate-cli-split": "system/database/migrate-cli.ts"
+    }
+  },
+  {
+    "messages": [
+      "Do not create database result-helper modules. Inline rows[0] ?? null in the DAO; for mutation not-found checks, use RETURNING and rows.length."
+    ],
+    "entries": {
+      "dao-result-helper": "system/database/dao-result.ts",
+      "map-first-row-helper": "system/database/map-first-row.ts"
+    }
+  },
+  {
+    "messages": [
+      "Do not rely on Bun SQL count metadata. Add RETURNING to the mutation and inspect the returned rows."
+    ],
+    "entries": {
+      "sql-count-metadata": "system/database/orders/orders.dao.ts",
+      "sql-count-metadata-literal-key": "system/database/orders/orders.dao.ts",
+      "renamed-count-helper": "system/database/mutation-result.ts"
+    }
+  },
+  {
+    "messages": [
+      "Do not use Bun SQL unsafe outside managed database infrastructure. Use tagged templates and SQL fragments."
+    ],
+    "entries": {
+      "sql-unsafe-dao": "system/database/orders/orders.dao.ts",
+      "sql-unsafe-service": "system/orders/service.ts"
+    }
+  },
+  {
+    "messages": ["DAO implementation files are not allowed in tests."],
+    "entries": {
+      "test-dao-implementation": "tests/database/orders.dao.ts",
+      "spec-dao-implementation": "specs/database/orders.dao.ts",
+      "src-test-dao-implementation": "src/orders/__tests__/orders.dao.ts",
+      "orders-test-dao": "src/orders/orders.test.dao.ts",
+      "orders-spec-dao": "src/orders/orders.spec.dao.ts"
+    }
+  },
+  {
+    "messages": [
+      "DAO files must be inside system/database/<domain> with exactly one domain directory."
+    ],
+    "entries": {
+      "dao-outside-system": "system/orders/orders.dao.ts",
+      "dao-archive-outside": "system/orders/orders.dao.archive.ts",
+      "dao-no-domain": "system/database/orders.dao.ts",
+      "dao-nested-domain": "system/database/orders/archive/orders.dao.types.ts"
+    }
+  },
+  {
+    "messages": ["DAO functions must not use default parameter values."],
+    "entries": {
+      "dao-function-default": "system/database/orders/orders.dao.ts"
+    }
+  },
+  {
+    "messages": [
+      "Schema DDL is allowed only in migrations/, as managed CREATE TABLE IF NOT EXISTS schema_migrations in system/database/migrate.ts, or as managed CREATE/DROP DATABASE in tests/setup/testDatabase.ts or tests/setup/testDatabase.bootstrap.ts."
+    ],
+    "entries": {
+      "ddl-create-table-dao": "system/database/orders/orders.dao.ts",
+      "ddl-create-table-migrate": "system/database/migrate.ts",
+      "ddl-alter-service": "system/orders/service.ts",
+      "ddl-escaped-service": "system/orders/service.ts",
+      "ddl-drop-test": "tests/orders/service.test.ts",
+      "ddl-function-helper": "tests/setup/helpers.ts",
+      "ddl-create-database-package": "packages/orders/tests/setup/testDatabase.ts"
+    }
+  },
+  {
+    "messages": ["Use named DAO functions instead of classes."],
+    "entries": {
+      "dao-class": "system/database/orders/orders.dao.ts"
+    }
+  },
+  {
+    "messages": [
+      "DAO implementation modules may export only named function declarations and types."
+    ],
+    "entries": {
+      "dao-object-singleton": "system/database/orders/orders.dao.ts",
+      "dao-object-bag": "system/database/orders/orders.dao.ts",
+      "dao-default-object": "system/database/orders/orders.dao.ts"
+    }
+  },
+  {
+    "messages": ["Do not construct DAO classes; import named DAO functions."],
+    "entries": {
+      "extra-dao-construct": "system/database/orders/orders.dao.ts"
+    }
+  },
+  {
+    "messages": ["Invoke DAO operations directly; do not expose them as values or re-export them."],
+    "entries": {
+      "dao-escaped-reexport": "system/orders/service.ts",
+      "dao-runtime-reexport": "system/orders/service.ts"
+    }
+  }
+]

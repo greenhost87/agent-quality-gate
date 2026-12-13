@@ -1,3 +1,4 @@
+import type { Diagnostic } from '#system/gate/run/check-result.ts';
 import { describe, expect, it } from 'bun:test';
 
 import {
@@ -11,6 +12,9 @@ import {
   renderDiagnosticBlocks,
 } from '#system/gate/quality-gate-run/present-diagnostics.ts';
 
+function render(...diagnostics: Diagnostic[]) {
+  return renderDiagnosticBlocks(groupDiagnosticsForPresentation(diagnostics));
+}
 describe('structured diagnostics review regressions R2-R4', () => {
   for (const scenario of [
     {
@@ -91,9 +95,10 @@ describe('structured diagnostics review regressions R2-R4', () => {
     expect(text).toContain('related label');
   });
 
-  it('R3: different source/rule with the same groupHeader stay separate', () => {
-    const text = renderDiagnosticBlocks(
-      groupDiagnosticsForPresentation([
+  for (const { title, diagnostics, expected } of [
+    {
+      title: 'R3: different source/rule with the same groupHeader stay separate',
+      diagnostics: [
         {
           source: 'fallow',
           ruleId: 'code-duplication',
@@ -110,15 +115,12 @@ describe('structured diagnostics review regressions R2-R4', () => {
           location: { path: 'b.ts', line: 1 },
           groupHeader: 'shared-header',
         },
-      ]),
-    );
-    expect(text).toContain('dup a');
-    expect(text).toContain('dup b');
-  });
-
-  it('R3: shared-location unique reason is preserved', () => {
-    const text = renderDiagnosticBlocks(
-      groupDiagnosticsForPresentation([
+      ],
+      expected: ['dup a', 'dup b'],
+    },
+    {
+      title: 'R3: shared-location unique reason is preserved',
+      diagnostics: [
         {
           source: 'fallow',
           ruleId: 'sample/ownership',
@@ -129,15 +131,12 @@ describe('structured diagnostics review regressions R2-R4', () => {
           groupHeader: 'owner',
           groupLocation: { path: 'src/owner.ts' },
         },
-      ]),
-    );
-    expect(text).toContain('owner src/owner.ts');
-    expect(text).toContain('unique reason text for this module');
-  });
-
-  it('R3: message that is a substring of groupHeader is still rendered', () => {
-    const text = renderDiagnosticBlocks(
-      groupDiagnosticsForPresentation([
+      ],
+      expected: ['owner src/owner.ts', 'unique reason text for this module'],
+    },
+    {
+      title: 'R3: message that is a substring of groupHeader is still rendered',
+      diagnostics: [
         {
           source: 'layout',
           ruleId: 'layout/placement',
@@ -147,12 +146,18 @@ describe('structured diagnostics review regressions R2-R4', () => {
           groupHeader:
             'layout/placement: per-directory limit 12 under app/components; split the directory',
         },
-      ]),
-    );
-    expect(text).toContain('layout/placement: per-directory limit 12 under app/components');
-    expect(text).toContain('  per-directory limit 12 under app/components');
-  });
-
+      ],
+      expected: [
+        'layout/placement: per-directory limit 12 under app/components',
+        '  per-directory limit 12 under app/components',
+      ],
+    },
+  ] satisfies { title: string; diagnostics: Diagnostic[]; expected: string[] }[]) {
+    it(title, () => {
+      const text = render(...diagnostics);
+      for (const fragment of expected) expect(text).toContain(fragment);
+    });
+  }
   for (const scenario of [
     {
       title: 'R4: unrecognized Fallow JSON cannot pass',

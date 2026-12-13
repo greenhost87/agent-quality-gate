@@ -1,0 +1,7 @@
+# model
+model = "x"
+[mcp_servers."agent-quality-gate"] # owner
+command = "old" # runner
+enabled = true
+[other]
+name = "keep"

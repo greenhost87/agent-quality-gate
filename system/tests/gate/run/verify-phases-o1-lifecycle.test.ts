@@ -1,3 +1,4 @@
+import { rejects } from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'bun:test';
 
@@ -22,7 +23,7 @@ const { sharedCleanProject } = useExecuteVerifyProjects();
 describe('verify phases O1 lifecycle', () => {
   it('holds oxlint until the shared combined run resolves green cycles', async () => {
     const cwd = await sharedCleanProject();
-    const combined = Promise.withResolvers<void>();
+    const combined = Promise.withResolvers<undefined>();
     const started = Promise.withResolvers<string>();
     const calls: string[] = [];
     const verify = executeVerify(fixtureVerifyRequest(cwd), async (options) => {
@@ -39,7 +40,7 @@ describe('verify phases O1 lifecycle', () => {
       expect(existsSync(path)).toBe(true);
       expect(calls).toEqual(['combined']);
     } finally {
-      combined.resolve();
+      combined.resolve(undefined);
     }
     expect((await verify).exitCode).toBe(0);
     expect(calls.toSorted()).toEqual(['combined', 'dupes', 'oxlint']);
@@ -48,8 +49,10 @@ describe('verify phases O1 lifecycle', () => {
   it('reports an Oxlint failure before Fallow hygiene and complexity findings', async () => {
     const cwd = await sharedCleanProject();
     const result = await executeVerify(fixtureVerifyRequest(cwd), async (options) => {
-      if (options.name === 'oxlint') return oxlintFailureResult(debuggerDiagnostic());
-      if (fallowPhase(options.args) === 'combined') return deadExportCombinedFailureResult();
+      if (options.name === 'oxlint')
+        return Promise.resolve(oxlintFailureResult(debuggerDiagnostic()));
+      if (fallowPhase(options.args) === 'combined')
+        return Promise.resolve(deadExportCombinedFailureResult());
       return emptyToolResult(options.args, options.name);
     });
     expectVerifyFailureText(result, 'no-debugger');
@@ -60,12 +63,13 @@ describe('verify phases O1 lifecycle', () => {
   it('propagates a rejected combined run before any later stage starts', async () => {
     const cwd = await sharedCleanProject();
     const calls: string[] = [];
-    await expect(
+    await rejects(
       executeVerify(fixtureVerifyRequest(cwd), async (options) => {
         calls.push(options.name);
-        throw new Error('combined failed');
+        return Promise.reject(new Error('combined failed'));
       }),
-    ).rejects.toThrow('combined failed');
+      /combined failed/,
+    );
     expect(calls).toEqual(['fallow']);
   });
 });

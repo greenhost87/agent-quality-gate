@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { expect, it } from 'bun:test';
 
 import {
   applyConfiguredRules,
@@ -6,27 +6,30 @@ import {
 } from 'agent-quality-gate/internal/presets/baseline/gate-config.ts';
 import type { OxlintRuleSetting } from 'agent-quality-gate/shared/oxlint';
 
-describe('baseline noMixedNullishTypes config', () => {
-  it('disables the on-by-default rule', () => {
-    expect(parsePresetConfig({ noMixedNullishTypes: false })).toEqual({
-      maxInlineParameterObjectMembers: -1,
-      noMixedNullishTypes: false,
-    });
-
-    const rules: Record<string, OxlintRuleSetting> = {
-      'aqg/no-mixed-nullish-types': 'error',
-    };
-    applyConfiguredRules(rules, { noMixedNullishTypes: false });
-    expect(rules['aqg/no-mixed-nullish-types']).toBe('off');
+for (const { rule, config, initial, configured } of [
+  {
+    rule: 'aqg/no-mixed-nullish-types',
+    config: { noMixedNullishTypes: false },
+    initial: 'error',
+    configured: 'off',
+  },
+  {
+    rule: 'aqg/no-nullish-except-undefined',
+    config: { noNullishExceptUndefined: true },
+    initial: 'off',
+    configured: 'error',
+  },
+] as const) {
+  it('applies the explicit flag for ' + rule, () => {
+    expect(parsePresetConfig(config)).toEqual({ maxInlineParameterObjectMembers: -1, ...config });
+    const rules: Record<string, OxlintRuleSetting> = { [rule]: initial };
+    applyConfiguredRules(rules, config);
+    expect(rules[rule]).toBe(configured);
   });
-
-  it('keeps the rule enabled without the flag', () => {
+  it('keeps the default for ' + rule, () => {
     expect(parsePresetConfig({})).toBeUndefined();
-
-    const rules: Record<string, OxlintRuleSetting> = {
-      'aqg/no-mixed-nullish-types': 'error',
-    };
+    const rules: Record<string, OxlintRuleSetting> = { [rule]: initial };
     applyConfiguredRules(rules, {});
-    expect(rules['aqg/no-mixed-nullish-types']).toBe('error');
+    expect(rules[rule]).toBe(initial);
   });
-});
+}

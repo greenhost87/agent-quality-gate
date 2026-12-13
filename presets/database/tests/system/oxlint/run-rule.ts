@@ -4,7 +4,7 @@ import plugin from 'agent-quality-gate/internal/presets/database/oxlint/dao-boun
 
 const run = fixtureRuleRunner(plugin, resolve(import.meta.dir, '../../../.quality-fixtures'));
 
-export function runRule(
+export async function runRule(
   fixture: string,
   entry: string,
   rule: 'database/dao-boundaries' | 'database/test-database-boundaries',

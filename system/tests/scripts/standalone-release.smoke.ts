@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 
+import { checkInventory, checkInventoryRequirement } from './standalone-release-inventory.ts';
+import { checkStandaloneMcp } from './standalone-mcp.ts';
 import assert from 'node:assert/strict';
 import { chmod, cp, mkdir, mkdtemp, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { TOML, file, spawn } from 'bun';
 import * as v from 'valibot';
 import packageJson from '#package' with { type: 'json' };
@@ -66,7 +66,9 @@ async function invoke(
     stdout: 'pipe',
     stderr: 'pipe',
   });
-  const timer = setTimeout(() => child.kill(), 60_000);
+  const timer = setTimeout(() => {
+    child.kill();
+  }, 60_000);
   try {
     const [stdout, stderr, exitCode] = await Promise.all([
       new Response(child.stdout).text(),
@@ -90,59 +92,7 @@ async function verify(
   assert.equal(result.exitCode, exitCode, JSON.stringify(result));
   assert.match(result.stdout, typeof expected === 'string' ? new RegExp(expected) : expected);
   assert.equal(result.stderr, '');
-  console.log(`PASS verify ${fixture}`);
-}
-
-async function checkInventory() {
-  const directory = join(workspace, 'unregistered UI project');
-  await mkdir(directory, { recursive: true });
-  await writeTextFile(
-    join(directory, 'Save.tsx'),
-    'export const Save = () => <button onClick={save}>Save</button>;\n',
-  );
-  const result = await invoke(join(prefix, 'aqg'), ['inventory', directory]);
-  assert.equal(result.exitCode, 0, JSON.stringify(result));
-  assert.equal(result.stderr, '');
-  const row = v.object({
-    file: v.string(),
-    component: v.string(),
-    interaction: v.string(),
-    attribute: v.string(),
-  });
-  const report = v.parse(
-    v.pipe(v.string(), v.parseJson(), v.object({ interactions: v.array(row) })),
-    result.stdout,
-  );
-  assert.deepEqual(report.interactions, [
-    { file: 'Save.tsx', component: 'button', interaction: 'click', attribute: 'onClick' },
-  ]);
-  console.log('PASS offline UI inventory in an unregistered directory');
-}
-
-async function checkInventoryRequirement() {
-  const config = join(gateHome, 'config.yaml');
-  const current = await readTextFile(config);
-  await writeTextFile(config, current + '    uiInventory: true\n');
-  await writeTextFile(
-    join(project, 'src/Admin.jsx'),
-    'export const Admin = () => <button hidden>Delete</button>;\n',
-  );
-  const result = await invoke(join(prefix, 'aqg'), ['audit', '--json']);
-  assert.equal(result.exitCode, 1, JSON.stringify(result));
-  assert.match(result.stdout, /missing-playwright-test/);
-  const tag = result.stdout.match(/@aqg:[a-f0-9]{20}/u)?.[0];
-  assert.ok(tag, result.stdout);
-  await mkdir(join(project, 'tests/e2e'), { recursive: true });
-  await writeTextFile(
-    join(project, 'tests/e2e/access.pw.ts'),
-    `import {test, expect} from '@playwright/test';
- test('reader ${tag}', async ({page})=>{await expect(page.getByRole('button')).toHaveCount(0);});`,
-  );
-  const linked = await invoke(join(prefix, 'aqg'), ['audit', '--json']);
-  assert.ok(linked.exitCode === 0 || linked.exitCode === 1, JSON.stringify(linked));
-  assert.doesNotMatch(linked.stdout, /missing-playwright-test/);
-  await writeTextFile(config, current);
-  console.log('PASS offline Playwright requirement and absence assertion');
+  console.log('PASS verify %s', fixture);
 }
 
 async function installedStopHook(harness: string) {
@@ -227,7 +177,10 @@ try {
   console.log('PASS concurrent offline starts and repair of a damaged runtime');
   await writeTextFile(
     join(gateHome, 'config.yaml'),
-    `projects:\n  - root: ${JSON.stringify(project)}\n    entries:\n      - src/index.ts\n    presets:\n      layout:\n        testColocation:\n          policy: application\n`,
+    (await readTextFile(join(fixtures, 'application.yaml'))).replace(
+      'PROJECT',
+      JSON.stringify(project),
+    ),
   );
   await verify('clean.ts', /aqg install/, 3, extractedBinary);
   const keep = join(project, 'occupied', 'keep.txt');
@@ -338,7 +291,7 @@ try {
     codex,
   ).mcp_servers['agent-quality-gate'];
   assert.equal(server?.command, join(prefix, 'aqg'));
-  assert.deepEqual(server?.args, ['mcp']);
+  assert.deepEqual(server.args, ['mcp']);
   await verify('clean.ts', /verify: ok/, 0);
   const launcher = analyzerExecutable('tsrs', analyzerDirectory('tsrs', gateHome)) + '-lint';
   await chmod(launcher, 0o644);
@@ -385,31 +338,7 @@ try {
   await verify('plugin-error.ts', /aqg\/no-identity-aliases/, 1);
   await cp(join(fixtures, 'debugger.ts'), join(project, 'src/index.ts'));
   const argv = isolate([join(prefix, 'aqg'), 'mcp']);
-  const transport = new StdioClientTransport({
-    command: argv[0] ?? '',
-    args: argv.slice(1),
-    cwd: project,
-    env,
-    stderr: 'pipe',
-  });
-  const errors: string[] = [];
-  transport.stderr?.on('data', (chunk) => errors.push(String(chunk)));
-  const client = new Client({ name: 'aqg-standalone-smoke', version: '0.0.0' });
-  try {
-    await client.connect(transport, { timeout: 30_000 });
-    assert.deepEqual(
-      (await client.listTools()).tools.map((tool) => tool.name),
-      ['verify'],
-    );
-    const result = await client.callTool({ name: 'verify', arguments: {} }, undefined, {
-      timeout: 60_000,
-    });
-    assert.equal(result.isError, true, JSON.stringify(result));
-    assert.match(JSON.stringify(result.content), /no-debugger/);
-    assert.equal(errors.join(''), '');
-  } finally {
-    await client.close();
-  }
+  await checkStandaloneMcp(argv, project, env);
   console.log('PASS MCP initialize/list/call');
   for (const harness of ['codex', 'claude', 'cursor']) {
     const input =
@@ -450,8 +379,9 @@ try {
   await verify('plugin-error.ts', /aqg\/no-identity-aliases/, 1);
   await cp(join(fixtures, 'clean.ts'), join(project, 'src/index.ts'));
   console.log('PASS embedded baseline manifest and layout modules');
-  await checkInventory();
-  await checkInventoryRequirement();
+  const inventorySetup = { workspace, prefix, project, gateHome, fixtures, invoke };
+  await checkInventory(inventorySetup);
+  await checkInventoryRequirement(inventorySetup);
   const moved = join(workspace, 'external inventory');
   await rename(scanner, moved);
   const missing = await invoke(join(prefix, 'aqg'), ['inventory']);
@@ -486,7 +416,7 @@ try {
   }
   await writeTextFile(configPath, currentConfig);
   env.AQG_UI_INVENTORY_PATH = moved;
-  await checkInventory();
+  await checkInventory(inventorySetup);
   assert.equal(
     await file(deniedLog).exists(),
     false,

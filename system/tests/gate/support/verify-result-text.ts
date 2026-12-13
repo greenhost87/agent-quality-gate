@@ -75,22 +75,25 @@ export function oxlintJsonStdout(diagnostics: readonly OxlintJsonStdoutDiagnosti
   });
 }
 
+const emptyDeadCode = {
+  unused_files: [],
+  unused_exports: [],
+  unused_types: [],
+  unused_dependencies: [],
+  unused_dev_dependencies: [],
+  unused_optional_dependencies: [],
+  unused_enum_members: [],
+  unused_class_members: [],
+  unresolved_imports: [],
+  unlisted_dependencies: [],
+  duplicate_exports: [],
+  type_only_dependencies: [],
+  circular_dependencies: [],
+};
 export function fallowDeadCodeJson(fields: Record<string, unknown> = {}): string {
   return JSON.stringify({
     kind: 'dead-code',
-    unused_files: [],
-    unused_exports: [],
-    unused_types: [],
-    unused_dependencies: [],
-    unused_dev_dependencies: [],
-    unused_optional_dependencies: [],
-    unused_enum_members: [],
-    unused_class_members: [],
-    unresolved_imports: [],
-    unlisted_dependencies: [],
-    duplicate_exports: [],
-    type_only_dependencies: [],
-    circular_dependencies: [],
+    ...emptyDeadCode,
     ...fields,
   });
 }
@@ -118,19 +121,7 @@ export function fallowCombinedJson(
   return JSON.stringify({
     kind: 'combined',
     check: {
-      unused_files: [],
-      unused_exports: [],
-      unused_types: [],
-      unused_dependencies: [],
-      unused_dev_dependencies: [],
-      unused_optional_dependencies: [],
-      unused_enum_members: [],
-      unused_class_members: [],
-      unresolved_imports: [],
-      unlisted_dependencies: [],
-      duplicate_exports: [],
-      type_only_dependencies: [],
-      circular_dependencies: [],
+      ...emptyDeadCode,
       total_issues: 0,
       ...check,
     },

@@ -54,6 +54,9 @@ function diagnostic(partial: DiagnosticFields): Diagnostic {
   };
 }
 
+function fileDiagnostic(ruleId: string, message: string, path: string) {
+  return diagnostic({ ruleId, message, location: { path, line: 1, column: 1 } });
+}
 const groups = [
   { id: 'boundaries:database', ruleIds: new Set(['database/dao-boundaries']) },
   { id: 'lint', ruleIds: new Set(['aqg/no-class']) },
@@ -66,21 +69,9 @@ function selectGroup(diagnostics: Diagnostic[]) {
 describe('oxlint diagnostic grouping', () => {
   it('shows only the first non-empty group and counts deferred findings', () => {
     const selection = selectGroup([
-      diagnostic({
-        ruleId: 'database/dao-boundaries',
-        message: 'bad dao',
-        location: { path: 'src/dao.ts', line: 1, column: 1 },
-      }),
-      diagnostic({
-        ruleId: 'aqg/no-class',
-        message: 'class found',
-        location: { path: 'src/index.ts', line: 1, column: 1 },
-      }),
-      diagnostic({
-        ruleId: 'aqg/no-class',
-        message: 'another class',
-        location: { path: 'src/other.ts', line: 1, column: 1 },
-      }),
+      fileDiagnostic('database/dao-boundaries', 'bad dao', 'src/dao.ts'),
+      fileDiagnostic('aqg/no-class', 'class found', 'src/index.ts'),
+      fileDiagnostic('aqg/no-class', 'another class', 'src/other.ts'),
     ]);
     expect(selection.hasIssues).toBe(true);
     expect(selection.deferredCount).toBe(2);
@@ -90,13 +81,7 @@ describe('oxlint diagnostic grouping', () => {
   });
 
   it('falls through to the catch-all group for unknown rule ids', () => {
-    const selection = selectGroup([
-      diagnostic({
-        ruleId: 'no-debugger',
-        message: 'debugger',
-        location: { path: 'src/x.ts', line: 1, column: 1 },
-      }),
-    ]);
+    const selection = selectGroup([fileDiagnostic('no-debugger', 'debugger', 'src/x.ts')]);
     expect(selection.hasIssues).toBe(true);
     expect(selection.deferredCount).toBe(0);
     expect(selection.diagnostics[0]?.ruleId).toBe('no-debugger');
@@ -110,11 +95,11 @@ describe('oxlint diagnostic grouping', () => {
   it('does not treat rule ids mentioned only in message or filename as matches', () => {
     const ignored = filterIgnoredOxlintDiagnostics(
       [
-        diagnostic({
-          ruleId: 'aqg/no-class',
-          message: 'mentions database/dao-boundaries in text',
-          location: { path: 'src/database/dao-boundaries.ts', line: 1, column: 1 },
-        }),
+        fileDiagnostic(
+          'aqg/no-class',
+          'mentions database/dao-boundaries in text',
+          'src/database/dao-boundaries.ts',
+        ),
       ],
       new Set(['database/dao-boundaries']),
     );
@@ -123,11 +108,11 @@ describe('oxlint diagnostic grouping', () => {
 
     const selection = selectFirstNonEmptyOxlintDiagnosticGroup(
       [
-        diagnostic({
-          ruleId: 'aqg/no-class',
-          message: 'see database/dao-boundaries',
-          location: { path: 'src/database/dao-boundaries.ts', line: 1, column: 1 },
-        }),
+        fileDiagnostic(
+          'aqg/no-class',
+          'see database/dao-boundaries',
+          'src/database/dao-boundaries.ts',
+        ),
       ],
       groups,
     );

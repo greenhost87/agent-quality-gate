@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CheckResult } from '#system/gate/run/check-result.js';
@@ -6,21 +5,24 @@ import type { PresetVerifyContext } from '#system/presets/preset-contract.types.
 
 export async function runToolChecks(
   context: PresetVerifyContext,
-  config?: { mode?: string },
+  config?:
+    | { mode: 'held'; start: (path: string) => void; release: Promise<void> }
+    | { mode: 'reject'; started: Promise<string>; reject: () => void },
 ): Promise<CheckResult[]> {
   if (config?.mode === 'held') {
     await mkdir(join(context.projectRoot, '.aqg/fallow'), { recursive: true });
     const scratch = join(context.projectRoot, '.aqg/fallow/preset-scratch.json');
     await writeFile(scratch, '{}');
-    await writeFile(join(context.projectRoot, 'started'), context.fallowConfigPath);
-    while (!existsSync(join(context.projectRoot, 'release'))) await Bun.sleep(5);
+    config.start(context.fallowConfigPath);
+    await config.release;
     await readFile(scratch, 'utf8');
     const content = await readFile(context.fallowConfigPath, 'utf8');
     await writeFile(join(context.projectRoot, 'finished'), content);
     return [];
   }
   if (config?.mode === 'reject') {
-    while (!existsSync(join(context.projectRoot, 'started'))) await Bun.sleep(5);
+    await config.started;
+    config.reject();
     throw new Error('preset rejected');
   }
   return [

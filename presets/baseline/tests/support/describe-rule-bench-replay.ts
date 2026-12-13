@@ -13,7 +13,7 @@ export function describeRuleBenchReplay(input: BenchCreateOnceRuleInput): void {
       });
       expect(result.cases.length).toBe(input.cases.length);
       for (const benchCase of result.cases) {
-        expect(Array.isArray(benchCase.reports)).toBe(true);
+        expect(benchCase.reports).toBeArray();
       }
     });
   });

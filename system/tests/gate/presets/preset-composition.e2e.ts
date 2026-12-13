@@ -1,3 +1,4 @@
+import { file as bunFile } from 'bun';
 import { copyFile, mkdir, mkdtemp, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -12,7 +13,7 @@ import { executeVerify } from '#system/gate/run/execute-verify.ts';
 import { SHIPPED_PRESET_NAMES, resolvePresetContract } from '#system/presets/preset-catalog.ts';
 import type { PresetProjectDependency } from '#system/presets/preset-contract.types.ts';
 import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.ts';
-import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.ts';
+import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.integration.ts';
 
 useIsolatedAgentQualityGateHome();
 
@@ -54,7 +55,7 @@ async function installSharedDependencies(root: string): Promise<void> {
     SHIPPED_PRESET_NAMES.filter((name) => name !== 'database-sqlite'),
   );
   // Keep the installed fixture on the minimum versions required by the presets.
-  expect(await Bun.file(join(fixtureRoot, 'package.json')).json()).toMatchObject({
+  expect(await bunFile(join(fixtureRoot, 'package.json')).json()).toMatchObject({
     ...dependencySections(contract.dependencies),
     ignoreScripts: contract.ignoreScripts,
   });
@@ -140,13 +141,10 @@ describe('preset composition', () => {
     for (const presets of compositionCases()) {
       const contract = await resolvePresetContract(presets);
       const cwd = await createProject(root, presets);
-      const entries = [
-        'src/index.ts',
-        ...contract.files
-          .filter((file) => file.exampleOnly !== true)
-          .map((file) => file.destination)
-          .filter((destination) => /\.[cm]?[jt]sx?$/u.test(destination)),
-      ];
+      const entries = ['src/index.ts'];
+      for (const { destination, exampleOnly } of contract.files) {
+        if (!exampleOnly && /\.[cm]?[jt]sx?$/u.test(destination)) entries.push(destination);
+      }
       let nativeRuns = 0;
       const verified = await executeVerify(
         {

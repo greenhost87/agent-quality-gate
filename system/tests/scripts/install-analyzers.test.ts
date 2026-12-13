@@ -1,3 +1,4 @@
+import { rejects } from 'node:assert/strict';
 import { Archive, CryptoHasher } from 'bun';
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
@@ -20,7 +21,7 @@ import {
   installAnalyzer,
   installInventory,
 } from '#system/scripts/install-local/install-analyzers.js';
-import { useTrackedTempDirectories } from '../support/tracked-temp-directories.js';
+import { useTrackedTempDirectories } from '../support/tracked-temp-directories.integration.js';
 
 const { makeTempDirectory } = useTrackedTempDirectories();
 
@@ -30,12 +31,14 @@ test('install selects the pinned inventory asset and repairs a modified cache be
   }
   const home = await makeTempDirectory('aqg inventory ');
   const executable = installedInventoryPath(home);
-  const script = `#!/bin/sh\necho "agent-ui-inventory ${INVENTORY_VERSION}"\n`;
+  const script = (
+    await readTextFile(join(import.meta.dir, '.quality-fixtures/analyzers/inventory.sh'))
+  ).replace('VERSION', INVENTORY_VERSION);
   const checksum = new CryptoHasher('sha256').update(script).digest('hex');
   const calls: string[] = [];
   const download = async (url: string) => {
     calls.push(url);
-    return new Response(script);
+    return Promise.resolve(new Response(script));
   };
   await installInventory(home, download, checksum);
   await installInventory(home, download, checksum);
@@ -43,7 +46,13 @@ test('install selects the pinned inventory asset and repairs a modified cache be
     `https://github.com/greenhost87/agent-ui-inventory/releases/download/v${INVENTORY_VERSION}/agent-ui-inventory-${INVENTORY_VERSION}-${releasePlatform()}`,
   ]);
   const marker = join(home, 'executed');
-  await writeTextFile(executable, `#!/bin/sh\ntouch "${marker}"\n`);
+  await writeTextFile(
+    executable,
+    (await readTextFile(join(import.meta.dir, '.quality-fixtures/analyzers/tampered.sh'))).replace(
+      'MARKER',
+      marker,
+    ),
+  );
   await installInventory(home, download, checksum);
   expect(calls).toHaveLength(2);
   expect(await pathExists(marker)).toBe(false);
@@ -55,14 +64,14 @@ test('inventory rejects a bad digest or version and preserves the previous file'
   const executable = installedInventoryPath(home);
   await writeTextFile(executable, 'previous');
   const marker = join(home, 'executed');
-  const script = `#!/bin/sh\ntouch "${marker}"\necho "agent-ui-inventory 0.0.0"\n`;
-  const download = async () => new Response(script);
-  await expect(installInventory(home, download)).rejects.toThrow('SHA-256 checksum mismatch');
+  const script = (
+    await readTextFile(join(import.meta.dir, '.quality-fixtures/analyzers/wrong-version.sh'))
+  ).replace('MARKER', marker);
+  const download = async () => Promise.resolve(new Response(script));
+  await rejects(installInventory(home, download), /SHA-256 checksum mismatch/);
   expect(await pathExists(marker)).toBe(false);
   const checksum = new CryptoHasher('sha256').update(script).digest('hex');
-  await expect(installInventory(home, download, checksum)).rejects.toThrow(
-    'Expected agent-ui-inventory',
-  );
+  await rejects(installInventory(home, download, checksum), /Expected agent-ui-inventory/);
   expect(await readTextFile(executable)).toBe('previous');
 });
 
@@ -86,7 +95,9 @@ test('install reuses the native tsrs, repairs damaged files and rejects an untru
   const version = analyzerVersion('tsrs');
   const bytes = await new Archive(
     {
-      'package/tsrs': '#!/bin/sh\necho "' + version + ' $@"\n',
+      'package/tsrs': (
+        await readTextFile(join(import.meta.dir, '.quality-fixtures/analyzers/tsrs.sh'))
+      ).replace('VERSION', version),
       'package/lib.d.ts': 'types',
     },
     { compress: 'gzip' },
@@ -97,12 +108,18 @@ test('install reuses the native tsrs, repairs damaged files and rejects an untru
   const calls: string[] = [];
   const download = async (url: string) => {
     calls.push(url);
-    return new Response(new Uint8Array(bytes));
+    return Promise.resolve(new Response(new Uint8Array(bytes)));
   };
   await installAnalyzer('tsrs', integrity, home, download);
   await installAnalyzer('tsrs', integrity, home, download);
   expect(calls).toEqual([
-    'https://registry.npmjs.org/' + pkg + '/-/' + pkg.split('/')[1] + '-' + version + '.tgz',
+    'https://registry.npmjs.org/' +
+      pkg +
+      '/-/' +
+      pkg.slice(pkg.indexOf('/') + 1) +
+      '-' +
+      version +
+      '.tgz',
   ]);
   const root = analyzerDirectory('tsrs', home);
   const command = analyzerExecutable('tsrs', root) + '-lint';
@@ -113,8 +130,9 @@ test('install reuses the native tsrs, repairs damaged files and rejects an untru
   await installAnalyzer('tsrs', integrity, home, download);
   expect(calls.length).toBe(2);
   expect(await readTextFile(lib)).toBe('types');
-  await expect(installAnalyzer('tsrs', { [pkg]: 'sha512-wrong' }, home, download)).rejects.toThrow(
-    'checksum mismatch',
+  await rejects(
+    installAnalyzer('tsrs', { [pkg]: 'sha512-wrong' }, home, download),
+    /checksum mismatch/,
   );
   expect(await readTextFile(lib)).toBe('types');
   expect((await runCapturedProcess({ command, args: ['headless'] })).exitCode).toBe(0);

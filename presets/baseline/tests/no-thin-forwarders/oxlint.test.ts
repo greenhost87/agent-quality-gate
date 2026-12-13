@@ -5,36 +5,17 @@ import { runRule } from '../support/run-rule.ts';
 const rule = 'aqg/no-thin-forwarders';
 const forbidden = 'Do not wrap calls in thin forwarder';
 
-async function expectRejected(fixture: string) {
-  const result = await runRule(`no-thin-forwarders/invalid/${fixture}`, 'source.ts', rule);
-  expect(result.join('\n')).toContain(forbidden);
-}
-
-async function expectAllowed(fixture: string) {
-  const result = await runRule(`no-thin-forwarders/valid/${fixture}`, 'source.ts', rule);
-  expect(result).toEqual([]);
-}
-
-test('no-thin-forwarders rejects arrow thin forwarders in object properties', async () => {
-  await expectRejected('object-property-arrow');
-});
-
-test('no-thin-forwarders rejects method thin forwarders in object bags', async () => {
-  await expectRejected('object-method');
-});
-
-test('no-thin-forwarders rejects nested object-property thin forwarders', async () => {
-  await expectRejected('nested-object-property');
-});
-
-test('no-thin-forwarders allows object properties with extra logic', async () => {
-  await expectAllowed('object-property-with-logic');
-});
-
-test('no-thin-forwarders allows direct member calls', async () => {
-  await expectAllowed('direct-member-call');
-});
-
-test('no-thin-forwarders still allows exported top-level forwarders', async () => {
-  await expectAllowed('exported-top-level-forwarder');
-});
+test.each(['object-property-arrow', 'object-method', 'nested-object-property'])(
+  'no-thin-forwarders rejects %s',
+  async (fixture) => {
+    const result = await runRule(`no-thin-forwarders/invalid/${fixture}`, 'source.ts', rule);
+    expect(result.join('\n')).toContain(forbidden);
+  },
+);
+test.each(['object-property-with-logic', 'direct-member-call', 'exported-top-level-forwarder'])(
+  'no-thin-forwarders allows %s',
+  async (fixture) => {
+    const result = await runRule(`no-thin-forwarders/valid/${fixture}`, 'source.ts', rule);
+    expect(result).toEqual([]);
+  },
+);

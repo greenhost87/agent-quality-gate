@@ -3,6 +3,10 @@ import { defineRule, type Context, type ESTree } from '@oxlint/plugins';
 import { unitFile } from './resources.ts';
 import { binding, importedModule, runnerMethod } from './bindings.ts';
 
+function checkAssertions(context: Context) {
+  return context.options[0] === 'all' || unitFile(context);
+}
+
 function constant(node: ESTree.Node) {
   return (
     node.type === 'Literal' || (node.type === 'TemplateLiteral' && node.expressions.length === 0)
@@ -40,7 +44,7 @@ function dependencyOnly(
   const test = callback.parent;
   if (test.type !== 'CallExpression' || test.arguments[1] !== callback) return false;
   const method = runnerMethod(context, test.callee);
-  if ((method !== 'it' && method !== 'test') || !unitFile(context)) return false;
+  if ((method !== 'it' && method !== 'test') || !checkAssertions(context)) return false;
   const source = importedModule(context, actual.callee);
   if (!source || !/^(?:@[\w.-]+\/)?[a-z0-9]/u.test(source)) return false;
   try {
@@ -72,7 +76,7 @@ function roundTrip(context: Context, actual: ESTree.Node, expected: ESTree.Node)
 export const noTrivialAssertion = defineRule({
   meta: {
     type: 'problem',
-    schema: [],
+    schema: [{ type: 'string', enum: ['unit', 'all'] }],
     messages: {
       trivial:
         'Assert an observable result from project code. This comparison checks only its inputs.',
@@ -116,7 +120,7 @@ export const noTrivialAssertion = defineRule({
 export const noDuplicateCase = defineRule({
   meta: {
     type: 'problem',
-    schema: [],
+    schema: [{ type: 'string', enum: ['unit', 'all'] }],
     messages: {
       duplicate: 'Same test body in this scope. Keep one case or check a distinct outcome.',
     },
@@ -126,7 +130,7 @@ export const noDuplicateCase = defineRule({
     return {
       before() {
         seen.clear();
-        return unitFile(context);
+        return checkAssertions(context);
       },
       CallExpression(node) {
         const callback = node.arguments[1];

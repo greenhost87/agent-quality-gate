@@ -8,12 +8,14 @@ import type { OxlintRuleSetting } from 'agent-quality-gate/shared/oxlint';
 
 describe('database gate config', () => {
   it('configures infrastructure imports for test boundaries', () => {
+    const config = { infrastructureImports: ['pg', 'custom-container'] };
+    const parsed = parsePresetConfig(config);
+    expect(parsed).toEqual(config);
     const rules: Record<string, OxlintRuleSetting> = {
       'database/test-database-boundaries': { severity: 'error', phase: 'boundaries' },
     };
-    const config = { infrastructureImports: ['pg', 'custom-container'] };
-    expect(parsePresetConfig(config)).toEqual(config);
-    applyConfiguredRules(rules, config);
+    if (!parsed) expect.unreachable();
+    applyConfiguredRules(rules, parsed);
     expect(rules['database/test-database-boundaries']).toEqual({
       severity: 'error',
       phase: 'boundaries',

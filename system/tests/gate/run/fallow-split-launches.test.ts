@@ -39,40 +39,34 @@ describe('split fallow launches', () => {
     ).toBeUndefined();
   });
 
+  function clonePair(first: string, second: string, length: number, start = 2) {
+    return [
+      { file: first, start_line: 1, end_line: length },
+      { file: second, start_line: start, end_line: start + length - 1 },
+    ];
+  }
   const dupesCases = [
     {
       name: 'reports production clone groups',
-      instances: [
-        { file: 'src/a.ts', start_line: 1, end_line: 5 },
-        { file: 'src/b.ts', start_line: 2, end_line: 6 },
-      ],
+      instances: clonePair('src/a.ts', 'src/b.ts', 5),
       exitCode: 1,
       ruleIds: ['code-duplication'],
     },
     {
       name: 'ignores small test-only clone groups by default',
-      instances: [
-        { file: 'tests/a.test.ts', start_line: 1, end_line: 5 },
-        { file: 'tests/b.test.ts', start_line: 2, end_line: 6 },
-      ],
+      instances: clonePair('tests/a.test.ts', 'tests/b.test.ts', 5),
       exitCode: 0,
       ruleIds: [],
     },
     {
       name: 'reports test-only clone groups over 5 lines',
-      instances: [
-        { file: 'tests/a.test.ts', start_line: 1, end_line: 10 },
-        { file: 'tests/b.test.ts', start_line: 2, end_line: 11 },
-      ],
+      instances: clonePair('tests/a.test.ts', 'tests/b.test.ts', 10),
       exitCode: 1,
       ruleIds: ['code-duplication'],
     },
     {
       name: 'keeps mixed production/test clone groups',
-      instances: [
-        { file: 'src/a.ts', start_line: 1, end_line: 10 },
-        { file: 'tests/a.test.ts', start_line: 3, end_line: 12 },
-      ],
+      instances: clonePair('src/a.ts', 'tests/a.test.ts', 10, 3),
       exitCode: 1,
       ruleIds: ['code-duplication'],
     },

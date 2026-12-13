@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.ts';
+import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.integration.ts';
 import { readTextFile } from '#system/process/files/files.ts';
 
 import { describe, expect, it } from 'bun:test';
@@ -86,19 +86,11 @@ describe('followUpForSettledResult diagnostic spill', () => {
 
   it('groups diagnostics with different messages by severity and rule', async () => {
     const projectRoot = await makeTempDirectory('aqg-follow-up-varied-');
-    const message = await followUpForSettledResult({
-      kind: 'ran',
-      agentRunLogs: false,
-      projectRoot,
-      result: {
-        exitCode: 1,
-        diagnostics: [
-          overridablePropsDiagnostic('app/one.tsx', 10, 20),
-          overridablePropsDiagnostic('app/two.tsx', 30, 40),
-          overridablePropsDiagnostic('app/three.tsx', 50, 60),
-        ],
-      },
-    });
+    const message = await followUpForDiagnostics(projectRoot, [
+      overridablePropsDiagnostic('app/one.tsx', 10, 20),
+      overridablePropsDiagnostic('app/two.tsx', 30, 40),
+      overridablePropsDiagnostic('app/three.tsx', 50, 60),
+    ]);
     expectWithinBudget(message);
     expect(message).toContain('app/one.tsx:10:20');
     expect(message).toContain('app/two.tsx:30:40');
@@ -108,19 +100,11 @@ describe('followUpForSettledResult diagnostic spill', () => {
 
   it('groups fallow unresolved-imports by missing target', async () => {
     const projectRoot = await makeTempDirectory('aqg-follow-up-unresolved-');
-    const message = await followUpForSettledResult({
-      kind: 'ran',
-      agentRunLogs: false,
-      projectRoot,
-      result: {
-        exitCode: 1,
-        diagnostics: [
-          unresolvedImportDiagnostic('app/a.ts', './missing-lib', 4),
-          unresolvedImportDiagnostic('app/b.ts', './missing-lib', 8),
-          unresolvedImportDiagnostic('app/c.ts', './other-lib', 2),
-        ],
-      },
-    });
+    const message = await followUpForDiagnostics(projectRoot, [
+      unresolvedImportDiagnostic('app/a.ts', './missing-lib', 4),
+      unresolvedImportDiagnostic('app/b.ts', './missing-lib', 8),
+      unresolvedImportDiagnostic('app/c.ts', './other-lib', 2),
+    ]);
     expectWithinBudget(message);
     expect(message).toContain('unresolved-import:./missing-lib');
     const logged = await readTextFile(join(projectRoot, VERIFY_FAILURE_LOG_RELATIVE_PATH));
@@ -130,36 +114,17 @@ describe('followUpForSettledResult diagnostic spill', () => {
 
   it('groups layout placement capacity violations by limit and root', async () => {
     const projectRoot = await makeTempDirectory('aqg-follow-up-placement-');
-    const message = await followUpForSettledResult({
-      kind: 'ran',
-      agentRunLogs: false,
-      projectRoot,
-      result: {
-        exitCode: 1,
-        diagnostics: [
-          {
-            source: 'layout',
-            ruleId: 'layout/placement',
-            severity: 'error',
-            message:
-              'per-directory limit 12 under app/components/features; split the directory by concern',
-            location: { path: 'app/components/features/fabrics' },
-            groupHeader:
-              'layout/placement: per-directory limit 12 under app/components/features; split the directory by concern',
-          },
-          {
-            source: 'layout',
-            ruleId: 'layout/placement',
-            severity: 'error',
-            message:
-              'per-directory limit 12 under app/components/features; split the directory by concern',
-            location: { path: 'app/components/features/mailings' },
-            groupHeader:
-              'layout/placement: per-directory limit 12 under app/components/features; split the directory by concern',
-          },
-        ],
-      },
-    });
+    const limit =
+      'per-directory limit 12 under app/components/features; split the directory by concern';
+    const diagnostics = ['fabrics', 'mailings'].map((name): Diagnostic => ({
+      source: 'layout',
+      ruleId: 'layout/placement',
+      severity: 'error',
+      message: limit,
+      location: { path: 'app/components/features/' + name },
+      groupHeader: 'layout/placement: ' + limit,
+    }));
+    const message = await followUpForDiagnostics(projectRoot, diagnostics);
     expect(message).toContain(
       'layout/placement: per-directory limit 12 under app/components/features; split the directory by concern',
     );

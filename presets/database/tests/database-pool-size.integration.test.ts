@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { loadConnection } from 'agent-quality-gate/internal/presets/database/tests/support/connection-module.ts';
+import { sleep as bunSleep } from 'bun';
+import { afterEach, expect, test } from 'bun:test';
 import { chdir } from 'node:process';
 import { resolve } from 'node:path';
 import { SQL } from 'bun';
@@ -8,77 +10,55 @@ import { useIsolatedTestDatabase } from 'agent-quality-gate/internal/presets/dat
 const presetRoot = resolve(import.meta.dir, '..');
 chdir(presetRoot);
 
-const { closeDatabase, sql } = await import('@/system/database/connection');
-
-const controlledKeys = ['DATABASE_POOL_SIZE', 'NODE_ENV'] as const;
-const originalEnv = createEnv({});
-const originalValues = new Map(controlledKeys.map((key) => [key, originalEnv[key]]));
-
-function restoreEnv(): void {
-  for (const key of controlledKeys) {
-    setEnv(key, originalValues.get(key));
-  }
-}
-
+const { closeDatabase, sql } = loadConnection('@/system/database/connection');
+const original = createEnv({});
 useIsolatedTestDatabase(import.meta.path);
-
 afterEach(async () => {
   await closeDatabase();
-  restoreEnv();
+  setEnv('DATABASE_POOL_SIZE', original.DATABASE_POOL_SIZE);
+  setEnv('NODE_ENV', original.NODE_ENV);
 });
-
 async function countOtherClientBackends(monitor: SQL): Promise<number> {
   const rows = await monitor<{ count: number }[]>`
     SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'
   `;
-  return rows[0]?.count ?? 0;
+  return rows[0].count;
 }
 
-async function measurePeakOtherClientBackends(during: () => Promise<unknown>): Promise<number> {
+async function measurePeakOtherClientBackends(): Promise<number> {
   await using monitor = new SQL({ url: getRequiredEnv('DATABASE_URL'), max: 1 });
   let peak = 0;
-  let stop = false;
+  const controller = new AbortController();
   const polling = (async () => {
-    while (!stop) {
+    while (!controller.signal.aborted) {
       peak = Math.max(peak, await countOtherClientBackends(monitor));
-      await Bun.sleep(10);
+      await bunSleep(10);
     }
   })();
   try {
-    await during();
+    await Promise.all(
+      Array.from({ length: 20 }, async () => {
+        await sql`SELECT pg_sleep(0.5)`;
+      }),
+    );
   } finally {
-    stop = true;
+    controller.abort();
     await polling;
   }
   return peak;
 }
 
-describe('database pool size', () => {
-  test('does not exceed DATABASE_POOL_SIZE backend connections under concurrent load', async () => {
-    setEnv('DATABASE_POOL_SIZE', '5');
+test.each([
+  { configured: '3', limit: 3 },
+  { configured: undefined, limit: 5 },
+])(
+  'production pool with DATABASE_POOL_SIZE=$configured limits concurrent connections to $limit',
+  async ({ configured, limit }) => {
+    setEnv('DATABASE_POOL_SIZE', configured);
     setEnv('NODE_ENV', 'production');
-
-    expect(sql.options.max).toBe(5);
-
-    const peak = await measurePeakOtherClientBackends(async () => {
-      await Promise.all(Array.from({ length: 20 }, () => sql`SELECT pg_sleep(0.5)`));
-    });
-
-    expect(peak).toBeLessThanOrEqual(5);
+    expect(sql.options.max).toBe(limit);
+    const peak = await measurePeakOtherClientBackends();
+    expect(peak).toBeLessThanOrEqual(limit);
     expect(peak).toBeGreaterThan(1);
-  });
-
-  test('uses the production default pool size when DATABASE_POOL_SIZE is unset', async () => {
-    setEnv('DATABASE_POOL_SIZE', undefined);
-    setEnv('NODE_ENV', 'production');
-
-    expect(sql.options.max).toBe(5);
-
-    const peak = await measurePeakOtherClientBackends(async () => {
-      await Promise.all(Array.from({ length: 20 }, () => sql`SELECT pg_sleep(0.5)`));
-    });
-
-    expect(peak).toBeLessThanOrEqual(5);
-    expect(peak).toBeGreaterThan(1);
-  });
-});
+  },
+);

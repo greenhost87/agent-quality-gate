@@ -5,7 +5,7 @@ import plugin from 'agent-quality-gate/internal/presets/bun-parse/oxlint/index.t
 const run = fixtureRuleRunner(plugin, resolve(import.meta.dir, '../../../.quality-fixtures'));
 
 export type RuleOptions = { mode: 'typeof-only' | 'off' };
-export function runRule(
+export async function runRule(
   fixture: string,
   entry: string,
   rule:

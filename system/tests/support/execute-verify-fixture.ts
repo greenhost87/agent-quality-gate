@@ -9,12 +9,12 @@ import {
 } from '#system/gate/run/execute-verify.js';
 import { writeTextFile } from '#system/process/files/files.js';
 import { readFixture } from './fixture-files.js';
-import { writeNodeNextProjectScaffold } from './project-files.js';
+import { writeNodeNextProjectScaffold } from './project-files.integration.js';
 import { runTestCommand } from './run-command.js';
 import {
   makeTrackedTempDirectory,
   removeTrackedTempDirectories,
-} from './tracked-temp-directories.js';
+} from './tracked-temp-directories.integration.js';
 
 const GATE_ROOT = join(import.meta.dir, '../../gate');
 export const EXECUTE_VERIFY_REPO_ROOT = join(GATE_ROOT, '../..');
@@ -78,11 +78,11 @@ export function useExecuteVerifyProjects(): {
   }
 
   const sharedDirectories: string[] = [];
-  afterAll(() => removeTrackedTempDirectories(sharedDirectories));
+  afterAll(async () => removeTrackedTempDirectories(sharedDirectories));
   let clean: Promise<string> | undefined;
 
   // Only for cases that leave the source tree unchanged. AQG owns the generated configs.
-  function sharedCleanProject(): Promise<string> {
+  async function sharedCleanProject(): Promise<string> {
     return (clean ??= createTypeScriptProject('clean-function/src/index.ts', sharedDirectories));
   }
 

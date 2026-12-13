@@ -1,37 +1,25 @@
-import { describe, expect, it } from 'bun:test';
+import {
+  itRegistersTypedVisitors,
+  itSkipsFile,
+  itReports,
+} from 'agent-quality-gate/internal/presets/_shared/tests/rule-replay.ts';
+import { describe } from 'bun:test';
 
-import { replayCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
-import { createBenchRuleContext } from 'agent-quality-gate/testing/oxlint';
-import { requireCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 import { HOT } from 'agent-quality-gate/testing/oxlint';
 
-import { itRegistersTypedVisitors } from 'agent-quality-gate/internal/presets/playwright/tests/support/expect-typed-visitors.ts';
 import { e2eBlackBoxBench } from './bench.ts';
 
 describe('e2e-black-box visitors', () => {
-  itRegistersTypedVisitors(e2eBlackBoxBench.rule, e2eBlackBoxBench.ruleId, ['ImportDeclaration']);
+  itRegistersTypedVisitors(e2eBlackBoxBench, ['ImportDeclaration']);
 
-  it('skips non-e2e files without scanning', () => {
-    const createOnce = requireCreateOnceRule(e2eBlackBoxBench.rule);
-    const context = createBenchRuleContext(e2eBlackBoxBench.ruleId);
-    context.state.filename = '/bench/src/app.ts';
-    context.state.cwd = '/bench';
-    const visitors = createOnce(context);
-    expect(visitors.before?.()).toBe(false);
-    expect(context.state.reports).toEqual([]);
-  });
+  itSkipsFile('skips non-e2e files without scanning', e2eBlackBoxBench, '/bench/src/app.ts');
 });
 
 describe('e2e-black-box reports', () => {
-  it('reports dao and database imports on hot-dao-and-database', () => {
-    const result = replayCreateOnceRule({
-      ruleId: e2eBlackBoxBench.ruleId,
-      rule: e2eBlackBoxBench.rule,
-      cases: e2eBlackBoxBench.cases,
-    });
-    const reports = result.cases[0]?.reports ?? [];
-    expect(reports.length).toBe(HOT * 2);
-    expect(reports.filter((report) => report.messageId === 'dao').length).toBe(HOT);
-    expect(reports.filter((report) => report.messageId === 'database').length).toBe(HOT);
-  });
+  itReports(
+    'reports dao and database imports on hot-dao-and-database',
+    e2eBlackBoxBench,
+    ['dao', 'database'],
+    HOT,
+  );
 });

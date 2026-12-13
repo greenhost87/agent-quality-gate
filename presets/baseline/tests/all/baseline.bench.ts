@@ -101,7 +101,7 @@ const aggregateResult = measureAggregateSameAstFixture(
   aggregateCorpus.filename,
   aggregateCorpus.code,
 );
-console.log(formatAggregateSameAstResult(aggregateResult));
+console.log('%s', formatAggregateSameAstResult(aggregateResult));
 if (aggregateResult.indexBuilds !== 1) {
   throw new Error(`expected one index build, got ${aggregateResult.indexBuilds}`);
 }
@@ -128,7 +128,7 @@ const sharedPrepared = registerSharedAstCreateOnceRules({
 resetAstIndexBuildCount();
 replaySharedAstPrepared(sharedPrepared);
 const sharedRuleIndexBuilds = astIndexBuildStats().builds;
-console.log(`aggregate-same-ast shared-rule-indexBuilds=${sharedRuleIndexBuilds}`);
+console.log('aggregate-same-ast shared-rule-indexBuilds=%d', sharedRuleIndexBuilds);
 // O1 rules use typed visitors; shared index may be unused (0 builds).
 if (sharedRuleIndexBuilds > 1) {
   throw new Error(`expected at most one shared-rule index build, got ${sharedRuleIndexBuilds}`);

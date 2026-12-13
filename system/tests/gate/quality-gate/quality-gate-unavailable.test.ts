@@ -8,7 +8,7 @@ import {
   followUpForSettledResult,
   toolOutput,
 } from '#system/gate/quality-gate-run/quality-gate-run.ts';
-import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.ts';
+import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.integration.ts';
 
 useIsolatedAgentQualityGateHome();
 
