@@ -366,14 +366,13 @@ try {
   }
   console.log('PASS Codex, Claude and Cursor Stop hooks');
   await cp(join(fixtures, 'clean.ts'), join(project, 'src/index.ts'));
+  const files = await readdir(runtime, { recursive: true });
+  const docs = files.filter((path) => /^docs$|(^|\/)readme\.md$/iu.test(path));
+  assert.deepEqual(docs, []);
   for (const pkg of [...ANALYZERS, 'typescript', 'oxlint-tsgolint']) {
-    assert.equal(
-      await file(join(runtime, 'node_modules', pkg, 'package.json')).exists(),
-      false,
-      pkg,
-    );
+    assert.ok(!files.includes(`node_modules/${pkg}/package.json`), pkg);
   }
-  assert.equal(await file(join(runtime, 'tools/agent-ui-inventory')).exists(), false);
+  assert.ok(!files.includes('tools/agent-ui-inventory'));
   // A standalone verification must use the embedded catalog even if the extracted JSON changes.
   await writeTextFile(join(runtime, 'dist/presets/baseline/manifest.json'), 'invalid JSON');
   for (const entry of ['gate-config.js', 'check.js']) {

@@ -81,6 +81,17 @@ async function writePresetVerifyEntry(cwd: string): Promise<void> {
 }
 
 describe('release package', () => {
+  it('ships the license without repository or preset documentation', async () => {
+    const root = join(consumer, 'node_modules', 'agent-quality-gate');
+    const entries = await readdir(root);
+    expect(entries).toContain('LICENSE');
+    expect(entries).not.toContain('docs');
+    expect(entries).not.toContain('README.md');
+    for (const name of SHIPPED_PRESET_NAMES) {
+      expect(await readdir(join(root, 'dist', 'presets', name)), name).not.toContain('README.md');
+    }
+  });
+
   it('keeps Pi optional and excludes the managed analyzers from the package', async () => {
     const manifest = v.parse(
       v.looseObject({ dependencies: v.record(v.string(), v.string()) }),

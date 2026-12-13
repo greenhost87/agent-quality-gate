@@ -204,7 +204,7 @@ async function writeReleasePackageJson(releasePackageDir: string): Promise<void>
       mitata: packageJson.dependencies.mitata,
       valibot: packageJson.dependencies.valibot,
     },
-    files: ['dist', 'docs', 'README.md', 'LICENSE'],
+    files: ['dist', 'LICENSE'],
   };
   await writeTextFile(
     join(releasePackageDir, 'package.json'),
@@ -350,8 +350,6 @@ async function main(): Promise<void> {
       join(REPO_ROOT, 'system/distribution/test-quality/preload.mjs'),
       join(releaseDistDir, 'test-quality-preload.mjs'),
     );
-    await cp(join(REPO_ROOT, 'README.md'), join(releasePackageDir, 'README.md'));
-    await cp(join(REPO_ROOT, 'docs'), join(releasePackageDir, 'docs'), { recursive: true });
     await cp(join(REPO_ROOT, 'LICENSE'), join(releasePackageDir, 'LICENSE'));
     await writeReleasePackageJson(releasePackageDir);
     packReleasePackage(releasePackageDir);

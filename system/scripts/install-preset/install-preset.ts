@@ -63,6 +63,8 @@ export async function installPresetFromSource(
         `preset "${name}" is shipped with agent-quality-gate and cannot be installed under home`,
       );
     }
+    const readme = join(sourceRoot, 'README.md');
+    if (existsSync(readme)) await cp(readme, join(stagingRoot, 'README.md'));
     const destinationRoot = homeInstalledPresetRoot(name, home);
     await mkdir(homePresetsDirectory(home), { recursive: true });
     await rm(destinationRoot, { recursive: true, force: true });

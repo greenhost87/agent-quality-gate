@@ -39,7 +39,23 @@ async function buildStandalone(options: StandaloneOptions): Promise<void> {
       `${JSON.stringify({ version: packageJson.version, platform, presets: [...manifests.keys()] }, null, 2)}\n`,
     );
     const payload = join(workspace, 'runtime.tar.gz');
-    runRequired('tar', ['-czf', payload, '-C', workspace, 'package'], REPO_ROOT, true);
+    runRequired(
+      'tar',
+      [
+        '-czf',
+        payload,
+        '--exclude=package/docs',
+        '--exclude=package/README.md',
+        ...[...manifests.keys()].map((name) => `--exclude=package/dist/presets/${name}/README.md`),
+        '--exclude=package/node_modules/*/README.md',
+        '--exclude=package/node_modules/*/readme.md',
+        '-C',
+        workspace,
+        'package',
+      ],
+      REPO_ROOT,
+      true,
+    );
     const payloadHash = contentHash(readBytesFileSync(payload));
     const binaryName = `aqg-${packageJson.version}-${platform}`;
     const binary = join(artifacts, binaryName);

@@ -8,7 +8,7 @@ export function assertReleaseMajor(version: string): void {
     version.replace(/^v/u, '').split('.')[0] !== releaseMajor
   ) {
     throw new Error(
-      `Incompatible AQG version ${version}. Install AQG ${releaseMajor}.x in a new directory. See docs/installation.md.`,
+      `Incompatible AQG version ${version}. Install AQG ${releaseMajor}.x in a new directory. See ${packageJson.homepage}/blob/v${packageJson.version}/docs/installation.md.`,
     );
   }
 }
