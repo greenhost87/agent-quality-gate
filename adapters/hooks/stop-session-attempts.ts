@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { agentQualityGateHome } from '#system/config/agent-quality-gate-home.js';
@@ -41,6 +42,30 @@ export async function writeStopSessionAttempts(
 
 export function resetStopSessionAttempts(harness: StopSessionHarness, sessionId: string): void {
   rmSync(sessionAttemptPath(harness, sessionId), { force: true });
+}
+
+export async function claimStopSessionUnavailableNotice(
+  harness: StopSessionHarness,
+  sessionId: string,
+): Promise<boolean> {
+  const path = sessionAttemptPath(harness, sessionId) + '.unavailable';
+  mkdirSync(dirname(path), { recursive: true });
+  try {
+    await writeFile(path, '', { flag: 'wx' });
+    return true;
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+      return false;
+    }
+    throw error;
+  }
+}
+
+export function resetStopSessionUnavailableNotice(
+  harness: StopSessionHarness,
+  sessionId: string,
+): void {
+  rmSync(sessionAttemptPath(harness, sessionId) + '.unavailable', { force: true });
 }
 
 export const STOP_SESSION_HARNESSES = ['claude', 'codex'] as const;

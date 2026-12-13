@@ -5,14 +5,22 @@ import { expect, test } from 'bun:test';
 
 import { executeQualityGateForCwd } from '#system/gate/quality-gate-run/quality-gate-run.ts';
 import { executeVerify } from '#system/gate/run/execute-verify.ts';
-import { normalizeGlobalQualityGateConfig } from '#system/config/global-config/global-config.ts';
+import {
+  normalizeGlobalQualityGateConfig,
+  parseCliConfig,
+} from '#system/config/global-config/global-config.ts';
 import { readOxlintConfigFile } from '#system/config/verify-config-files/verify-config-files.ts';
-import type { PresetPolicy } from '#system/config/project-policy/project-policy.ts';
+import type { FallowPolicy, PresetPolicy } from '#system/config/project-policy/project-policy.ts';
 import { readTextFile, writeTextFile } from '#system/process/files/files.ts';
 import { useExecuteVerifyProjects } from '#system/tests/support/execute-verify-fixture.ts';
 import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.ts';
 import { runNodeProcess } from '#system/process/run-node-tool/run-node-tool.ts';
-import { emptyToolResult, onlyOxlint, stubVerifyTools } from './verify-phases-helpers.ts';
+import {
+  emptyToolResult,
+  onlyFallow,
+  onlyOxlint,
+  stubVerifyTools,
+} from './verify-phases-helpers.ts';
 import { prepareVerifySourceScope } from '#system/gate/run/source-scope.ts';
 import { runPresetPreflight } from '#system/gate/run/preset-preflight.ts';
 
@@ -20,37 +28,118 @@ const fixtures = join(import.meta.dir, '../.quality-fixtures/project-policy');
 const projects = useExecuteVerifyProjects();
 useIsolatedAgentQualityGateHome();
 
+test('Fallow project policy suppresses named dependencies and duplicate exports', async () => {
+  const projectRoot = await projects.createTypeScriptProject('export-value/src/index.ts');
+  await Promise.all([
+    writeTextFile(
+      join(projectRoot, 'package.json'),
+      JSON.stringify({
+        name: 'policy-fixture',
+        type: 'module',
+        dependencies: { 'runtime-peer': '1.0.0', 'other-peer': '1.0.0' },
+      }),
+    ),
+    cp(join(fixtures, 'fallow/index.ts'), join(projectRoot, 'src/index.ts')),
+    writeTextFile(join(projectRoot, 'src/one.ts'), 'export const run = 1;\n'),
+    writeTextFile(join(projectRoot, 'src/two.ts'), 'export const run = 2;\n'),
+    writeTextFile(join(projectRoot, 'node_modules/runtime-peer/package.json'), '{}\n'),
+    writeTextFile(join(projectRoot, 'node_modules/other-peer/package.json'), '{}\n'),
+    writeTextFile(
+      join(projectRoot, 'node_modules/undeclared-package/package.json'),
+      '{"main":"index.js"}\n',
+    ),
+    writeTextFile(
+      join(projectRoot, 'node_modules/undeclared-package/index.js'),
+      'export default 1;\n',
+    ),
+  ]);
+  const request = { projectRoot, entries: ['src/index.ts'], collectAll: true };
+  async function findings(fallow?: FallowPolicy) {
+    const config = parseCliConfig(
+      JSON.stringify({ projects: [{ root: projectRoot, entries: request.entries, fallow }] }),
+    );
+    const result = await executeVerify(
+      { ...request, fallow: config.projects[0]?.fallow },
+      onlyFallow,
+    );
+    expect(result.failures ?? []).toEqual([]);
+    return result.diagnostics.map(({ ruleId, message }) => [ruleId, message]);
+  }
+  const duplicate = ['duplicate-export', 'run'];
+  const runtimePeer = ['unused-dependency', 'runtime-peer'];
+  const otherPeer = ['unused-dependency', 'other-peer'];
+  const undeclared = ['unlisted-dependency', 'undeclared-package'];
+  const base = await findings();
+  expect(base).toContainEqual(duplicate);
+  expect(base).toContainEqual(runtimePeer);
+  expect(base).toContainEqual(otherPeer);
+  expect(base).toContainEqual(undeclared);
+  const exact = await findings({
+    ignoreExports: [{ file: 'src/one.ts', exports: ['run'] }],
+    ignoreDependencies: ['runtime-peer', 'undeclared-package'],
+  });
+  expect(exact).not.toContainEqual(duplicate);
+  expect(exact).not.toContainEqual(runtimePeer);
+  expect(exact).not.toContainEqual(undeclared);
+  expect(exact).toContainEqual(otherPeer);
+  const disabled = await findings({
+    rules: {
+      'duplicate-exports': 'off',
+      'unused-dependencies': 'off',
+      'unlisted-dependencies': 'off',
+    },
+  });
+  expect(disabled).not.toContainEqual(duplicate);
+  expect(disabled).not.toContainEqual(runtimePeer);
+  expect(disabled).not.toContainEqual(otherPeer);
+  expect(disabled).not.toContainEqual(undeclared);
+});
+
+test('Fallow project policy rejects unsupported rule and clone settings', () => {
+  for (const fallow of [
+    { rules: { 'circular-dependencies': 'off' } },
+    { rules: { 'duplicate-exports': 'warn' } },
+    { duplicates: { enabled: false } },
+    { duplicates: { minOccurrences: 1 } },
+    { ignoreDependencies: ['@scope/*'] },
+  ]) {
+    expect(() =>
+      parseCliConfig(
+        JSON.stringify({ projects: [{ root: fixtures, entries: ['src/index.ts'], fallow }] }),
+      ),
+    ).toThrow();
+  }
+});
+
 test('selected paths and ordered rule overrides apply through the configured project', async () => {
   const root = await projects.createTypeScriptProject('export-value/src/index.ts');
   await cp(join(fixtures, 'scope'), root, { recursive: true });
   const asAny = await readTextFile(join(fixtures, 'as-any/src/index.ts'));
-  await writeTextFile(join(root, 'mini-app/other.ts'), 'debugger;\n' + asAny);
+  await writeTextFile(join(root, 'web/other.ts'), 'debugger;\n' + asAny);
   const config = normalizeGlobalQualityGateConfig({
     projectDefaults: {
       baselinePreset: false,
-      includePaths: ['src/alerts', 'mini-app'],
-      ignorePatterns: ['src/alerts/ignored.ts'],
+      includePaths: ['src/catalog', 'web'],
+      ignorePatterns: ['src/catalog/ignored.ts'],
       lintOverrides: [
-        { files: ['mini-app/**'], rules: { 'no-debugger': 'off' } },
-        { files: ['mini-app/index.ts'], rules: { 'no-debugger': 'error' } },
+        { files: ['web/**'], rules: { 'no-debugger': 'off' } },
+        { files: ['web/index.ts'], rules: { 'no-debugger': 'error' } },
       ],
     },
-    projects: [
-      { root, entries: ['src/alerts/index.ts', 'mini-app/index.ts', 'mini-app/other.ts'] },
-    ],
+    projects: [{ root, entries: ['src/catalog/index.ts', 'web/index.ts', 'web/other.ts'] }],
   });
   expect(config.projects[0]?.baselinePreset).toBe(false);
   const run = await executeQualityGateForCwd(root, { collectAll: true }, config);
   if (run.kind !== 'ran') expect.unreachable('expected a verify result');
   const { diagnostics } = run.result;
   expect(new Set(diagnostics.map(({ location }) => location?.path))).toEqual(
-    new Set(['mini-app/index.ts', 'mini-app/other.ts']),
+    new Set(['web/index.ts', 'web/other.ts']),
   );
   expect(diagnostics.filter(({ ruleId }) => ruleId === 'no-debugger')).toMatchObject([
-    { location: { path: 'mini-app/index.ts' } },
+    { location: { path: 'web/index.ts' } },
   ]);
   const otherRules = diagnostics
-    .filter(({ location }) => location?.path === 'mini-app/other.ts')
+    .filter(({ location }) => location?.path === 'web/other.ts')
     .map(({ ruleId }) => ruleId);
   expect(otherRules).toContain('typescript/no-explicit-any');
   expect(otherRules).not.toContain('eslint-js/no-restricted-syntax');
@@ -125,8 +214,8 @@ test('the Node.js project can select Jest without activating the shipped baselin
   const projectRoot = await projects.makeTempDirectory('quality-gate-jest-');
   const jestFixture = join(fixtures, 'jest');
   await Promise.all([
-    cp(join(jestFixture, 'alert.js'), join(projectRoot, 'alert.js')),
-    cp(join(jestFixture, 'alert.test.js'), join(projectRoot, 'alert.test.js')),
+    cp(join(jestFixture, 'greeting.js'), join(projectRoot, 'greeting.js')),
+    cp(join(jestFixture, 'greeting.test.js'), join(projectRoot, 'greeting.test.js')),
     writeTextFile(
       join(projectRoot, 'package.json'),
       '{"name":"node-jest-fixture","type":"module","scripts":{"test":"jest"}}\n',
@@ -151,7 +240,7 @@ test('the Node.js project can select Jest without activating the shipped baselin
   const invalid = await executeVerify(
     {
       projectRoot,
-      entries: ['alert.js'],
+      entries: ['greeting.js'],
       baselinePreset: 'baseline',
       presets: ['jest'],
     },

@@ -157,13 +157,12 @@ export function parseOxlintJsonOutput(
   }
   const result = v.safeParse(v.pipe(v.string(), v.parseJson(), OxlintJsonOutputSchema), trimmed);
   if (!result.success) {
-    const summary = v.summarize(result.issues);
-    if (/json|parse/iu.test(summary) && !/diagnostics/iu.test(summary)) {
-      return { ok: false, reason: 'oxlint returned non-JSON stdout' };
+    if (result.issues.some((issue) => issue.type === 'parse_json')) {
+      return { ok: false, reason: 'oxlint returned malformed JSON' };
     }
     return {
       ok: false,
-      reason: `oxlint JSON did not match diagnostics schema: ${summary}`,
+      reason: `oxlint JSON did not match diagnostics schema: ${v.summarize(result.issues)}`,
     };
   }
   return { ok: true, output: result.output };

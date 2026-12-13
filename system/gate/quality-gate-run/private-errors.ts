@@ -53,12 +53,22 @@ export async function publicVerifyResult(
   )
     return result;
   const captured = result.failures?.some((f) => f.stdout !== undefined || f.stderr !== undefined);
-  const details = JSON.stringify(result);
-  if (!captured && !containsPrivatePath(details, configPath)) return result;
-  await logInternalFailure(details);
+  if (captured) {
+    // Keep the cause visible even when the analyzer produced a large partial report.
+    const failures = result.failures?.map((failure) => {
+      const { stdout } = failure;
+      if (!stdout || stdout.length <= 4096) return failure;
+      return { ...failure, stdout: stdout.slice(0, 2048) + '\n…\n' + stdout.slice(-2048) };
+    });
+    await logInternalFailure(JSON.stringify({ exitCode: result.exitCode, failures }));
+  } else {
+    const details = JSON.stringify(result);
+    if (!containsPrivatePath(details, configPath)) return result;
+    await logInternalFailure(details);
+  }
   const failure = failedCheckResult(
     3,
-    'Verification unavailable. Ask the owner to check the analyzers and run `aqg install` if needed.',
+    'Verification unavailable. Ask the owner to check the AQG internal failure log.',
   );
   // Audits can return source findings alongside a tool failure.
   if (

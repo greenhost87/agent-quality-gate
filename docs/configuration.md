@@ -17,9 +17,9 @@ projects:
       - bin/*.ts
     ignorePatterns:
       - migrations/**
-    includePaths: [src/alerts, mini-app]
+    includePaths: [src/catalog, web]
     lintOverrides:
-      - files: ['mini-app/**']
+      - files: ['web/**']
         rules:
           'aqg/no-dynamic-import': 'off'
     autoFix:
@@ -92,7 +92,7 @@ Register the repository once for each package that needs a separate policy. For 
 ```yaml
 projects:
   - root: /work/monorepo
-    scope: services/alerts
+    scope: services/store
     entries: [src/main.ts, web/src/main.tsx]
     testRunner: vitest
     testDirectories: [testkit]
@@ -103,8 +103,13 @@ projects:
     fallow:
       workspaces:
         patterns: [web]
-      production:
-        ignore: ['**/testkit/**']
+      duplicates:
+        mode: semantic
+        near: true
+        ignore: ['web/**', '**/*.generated.ts']
+        ignoreDefaults: false
+        ignoreSymlinks: true
+      ignoreDependencies: [example-peer]
       ignoreExports:
         - file: src/main.ts
           exports: [bootstrap]
@@ -123,7 +128,11 @@ Use distinct scopes for sibling packages. With multiple scopes, diagnostic paths
 - `unknownParameters` defaults to `type-guard-only`. In `boundary-parse` mode, pass a directly annotated `unknown` parameter to Valibot as the second argument of `parse`, `safeParse`, `parseAsync` or `safeParseAsync`. Use an import or a constant alias. Each use must meet this condition. Type predicates on these parameters fail. This static check cannot establish what the schema accepts.
 - `allowedAbsence` selects the permitted type annotation. Quote `'null'` in YAML. The other choice is `'undefined'`. Both reject optional annotations and permit standalone `void` returns. The existing `noNullishExceptUndefined: true` option still works. The rule checks types only.
 - `boundaryFiles` applies after `lintOverrides`. Each key disables one rule in the listed files. Use existing exact paths without globs or symlinks. An active preset must list the rule in its `boundaryRules` export. Baseline permits `aqg/no-unknown-parameters`, `aqg/no-nullish-except-undefined` and `aqg/no-mixed-nullish-types`.
-- `fallow.production.ignore` limits production analysis. Clone detection retains test sources. `ignoreExports` accepts named exports only. Directory overrides accept only `error` severity. AQG keeps the packaged rules in effect.
+- Fallow adds `testDirectories` to `fallow.production.ignore` for production dead-code and health checks. Use `production.ignore` for additional package-relative globs. Clone detection keeps these files unless its own ignore patterns match them.
+- `fallow.duplicates.ignore` adds package-relative globs to the packaged clone exclusions. `ignoreDefaults` defaults to `false` so clone detection can include tests. Set it to `true` to apply the Fallow defaults for generated files, tests and mocks. Set `ignoreSymlinks` to `true` to exclude symlinked instances.
+- `fallow.duplicates.mode` accepts `strict`, `mild`, `weak` and `semantic`. `near` enables detection of similar function bodies. `minTokens`, `minLines` and `minOccurrences` control the minimum clone size and count. AQG uses `mild`, `near: true`, 30 tokens, 3 lines and 2 occurrences for the main clone check by default. AQG reports clone groups individually.
+- `fallow.ignoreDependencies` accepts exact package names for unused and unlisted dependency findings. `fallow.ignoreExports` exempts specific export names in files that match each `file` glob. It applies to unused and duplicate export findings. List enough locations to leave at most one matching export in a duplicate group.
+- `fallow.rules` accepts `error` or `off` for `duplicate-exports`, `unused-dependencies`, `unused-dev-dependencies`, `unused-optional-dependencies`, `unlisted-dependencies`, `type-only-dependencies` and `test-only-dependencies`. A package with separate dependency checks and intentional duplicate exports can use `rules: { duplicate-exports: 'off', unused-dependencies: 'off', unlisted-dependencies: 'off' }` under `fallow`. Quote `'off'` in YAML. These settings apply to the entire package. Directory overrides apply only to file-level rules and accept only `error` severity.
 - Oxlint accepts empty decorated classes. AQG skips the `typescript/consistent-type-imports` fix to preserve runtime imports for decorator metadata. The read-only pass still checks imports. If a file is outside the TypeScript project, review the tsconfig includes before excluding the file with `ignorePatterns`.
 - Preset dependency ranges must have a minimum version at or above the required minimum. For example, `^1.6.0` satisfies a minimum of `1.4.2`. The range `^1.3.0` fails.
 

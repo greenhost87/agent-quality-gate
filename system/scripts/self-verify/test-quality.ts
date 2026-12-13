@@ -5,7 +5,6 @@ import { runNodeProcess } from '#system/process/run-node-tool/run-node-tool.js';
 import { parseOxlintJsonOutput } from '#system/gate/run/oxlint/json.js';
 import { lintToolPath } from '#system/gate/run/verify-tool-run.js';
 import { SHIPPED_PRESET_NAMES } from '#system/presets/preset-catalog.js';
-import { runCapturedProcess } from '#system/process/run-command/run-command.js';
 import { ROOT_TEST_PATHS } from '../self-test/self-test.js';
 
 import type { StreamResult } from '#system/gate/public-verify/verify-streams.js';
@@ -13,8 +12,9 @@ import type { StreamResult } from '#system/gate/public-verify/verify-streams.js'
 const ignores = ['**/.quality-fixtures/**'];
 
 async function runTestOxlint(paths: string[]) {
-  const result = await runCapturedProcess({
-    command: process.execPath,
+  const result = await runNodeProcess({
+    name: 'oxlint',
+    failurePrefix: 'Cannot inspect repository tests with ',
     args: [
       lintToolPath('oxlint'),
       '--config',

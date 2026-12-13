@@ -101,6 +101,7 @@ export async function generateProjectSkill(
     ignorePatterns,
     fallowIgnoreDependencies: [],
     policy: project.fallow,
+    testDirectories: project.testDirectories,
   });
   const [oxlintConfig, tsconfig, formatter, packageJson] = await Promise.all([
     Promise.resolve(readOxlintConfigFile(preflight.oxlintConfigPath)),

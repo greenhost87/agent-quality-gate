@@ -92,14 +92,9 @@ export type NodeProcessRunOptions = {
   timeoutMessage?: string;
 };
 
-export type NodeProcessToFileOptions = {
-  name: string;
-  args: readonly string[];
-  cwd: string;
-  environment: Record<string, string>;
+export interface NodeProcessToFileOptions extends NodeProcessRunOptions {
   outputPath: string;
-  failurePrefix: string;
-};
+}
 
 export type ToolRunner = (options: NodeProcessRunOptions) => Promise<ToolRunResult>;
 

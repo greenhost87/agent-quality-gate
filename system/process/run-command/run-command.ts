@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'bun';
+import { file, spawn, spawnSync } from 'bun';
 
 import { createEnv } from '#system/gate/read-env/read-env.js';
 import type { ProcessEnv } from '#system/gate/read-env/read-env.js';
@@ -61,19 +61,26 @@ function spawnOptions(options: CapturedProcessOptions, inherit: boolean) {
   };
 }
 
+interface AsyncProcessOptions extends CapturedProcessOptions {
+  stdoutPath?: string;
+}
+
 export async function runCapturedProcess(
-  options: CapturedProcessOptions,
+  options: AsyncProcessOptions,
 ): Promise<CapturedProcessResult> {
   try {
     const inherit = options.inheritOutput === true;
-    const child = spawn(spawnOptions(options, inherit));
-    const [stdout, stderr, outcome] = await Promise.all([
-      inherit ? '' : new Response(child.stdout).text(),
+    const config = spawnOptions(options, inherit);
+    const output = options.stdoutPath === undefined ? undefined : file(options.stdoutPath);
+    const child = spawn({ ...config, stdout: output ?? config.stdout });
+    const [piped, stderr, outcome] = await Promise.all([
+      child.stdout instanceof ReadableStream ? new Response(child.stdout).text() : '',
       inherit ? '' : new Response(child.stderr).text(),
       waitForProcessExit(child.pid, child.exited, options.timeoutMs),
     ]);
+    if (outcome === 'timeout') await child.exited;
+    const stdout = output ? await output.text() : piped;
     if (outcome !== 'timeout') return processResult(outcome, stdout, stderr);
-    await child.exited;
     const timeoutLine =
       options.timeoutMessage ?? `command exceeded ${String(options.timeoutMs)}ms and was killed`;
     return processResult(1, stdout, `${timeoutLine}\n${stderr}`);

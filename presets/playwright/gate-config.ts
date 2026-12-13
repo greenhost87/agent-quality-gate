@@ -34,8 +34,23 @@ function projectRelativeDirectory(value: string): boolean {
   );
 }
 
+function projectRelativeConfig(value: string): boolean {
+  return (
+    projectRelativeDirectory(value) &&
+    !value.includes(':') &&
+    !value.includes('\0') &&
+    /\.[cm]?[jt]s$/u.test(value)
+  );
+}
+
 const ConfigSchema = v.object({
   e2eDirectory: v.optional(v.pipe(v.string(), v.check(projectRelativeDirectory)), ''),
+  configPath: v.optional(
+    v.pipe(
+      v.string(),
+      v.check(projectRelativeConfig, 'Use a scope-relative Playwright configuration file path'),
+    ),
+  ),
   externalMockOrigins: v.optional(
     v.array(v.pipe(v.string(), v.check(canonicalExternalOrigin))),
     [],
@@ -66,6 +81,15 @@ export function parsePresetConfig(raw: object | undefined): PlaywrightGateConfig
   return result.success ? result.output : undefined;
 }
 
+export function validatePresetConfig(raw: object): string | undefined {
+  const parsed = v.safeParse(ConfigSchema, raw);
+  if (parsed.success) return undefined;
+  const field = v.getDotPath(parsed.issues[0]) ?? 'option';
+  return field === 'configPath'
+    ? 'configPath must be a scope-relative configuration file path'
+    : field + ' is invalid';
+}
+
 export function applyConfiguredRules(
   rules: Record<string, OxlintRuleSetting>,
   config: object,
@@ -79,7 +103,14 @@ export function applyConfiguredRules(
     externalMockOrigins: [...parsed.externalMockOrigins],
     processRunnerImports: [...parsed.processRunnerImports],
   };
-  applyConfiguredRule(rules, 'playwright/e2e-runner', options);
+  const { configPath } = parsed;
+  applyConfiguredRule(rules, 'playwright/e2e-runner', {
+    ...options,
+    ...(configPath === undefined ? {} : { configPath }),
+  });
+  if (configPath !== undefined) {
+    applyConfiguredRule(rules, 'playwright/config', { configPath });
+  }
   applyConfiguredRule(rules, 'playwright/e2e-black-box', options);
   applyConfiguredRule(rules, 'playwright/external-network-only', options);
 }

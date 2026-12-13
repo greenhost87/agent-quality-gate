@@ -279,6 +279,7 @@ async function runExecuteVerifyBody(
     ignorePatterns,
     fallowIgnoreDependencies: request.fallowIgnoreDependencies ?? [],
     policy: request.fallow,
+    testDirectories: request.testDirectories,
   };
   const fixFailure = await runRequestedAutoFixes(
     request,
@@ -378,7 +379,12 @@ async function runExecuteVerifyBody(
           secondTimed.result,
           request.testDirectories,
           preflight.contract.names.includes('baseline')
-            ? { run, ignorePatterns, duplicateIgnores: request.fallowDuplicateIgnores }
+            ? {
+                run,
+                ignorePatterns,
+                duplicateIgnores: request.fallowDuplicateIgnores,
+                duplicates: request.fallow?.duplicates,
+              }
             : undefined,
         ),
       );

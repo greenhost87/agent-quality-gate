@@ -91,11 +91,9 @@ export async function loadParsedPresetConfig(
   }
 }
 
-export async function applyPresetGateConfig(
-  rules: Record<string, OxlintRuleSetting>,
+export async function validatePresetOptions(
   activated: readonly ActivatedPreset[],
   presetConfig: Readonly<Record<string, object>>,
-  overrides?: PresetOxlintOverride[],
 ): Promise<string | undefined> {
   const bag = toPresetConfigBag(presetConfig);
   for (const preset of activated) {
@@ -103,7 +101,20 @@ export async function applyPresetGateConfig(
     if (!raw) continue;
     const module = await loadPresetGateConfigModule(preset);
     const error = module?.validatePresetConfig?.(raw);
-    if (error) return 'Invalid presets.' + preset.name + ' ' + error;
+    if (error) return 'Invalid presets.' + preset.name + '.' + error;
+  }
+  return undefined;
+}
+
+export async function applyPresetGateConfig(
+  rules: Record<string, OxlintRuleSetting>,
+  activated: readonly ActivatedPreset[],
+  presetConfig: Readonly<Record<string, object>>,
+  overrides?: PresetOxlintOverride[],
+): Promise<void> {
+  const bag = toPresetConfigBag(presetConfig);
+  for (const preset of activated) {
+    if (!bag[preset.name]) continue;
     const configured = await loadParsedPresetConfig(preset, bag);
     if (configured === undefined) {
       continue;
@@ -113,7 +124,6 @@ export async function applyPresetGateConfig(
       configured.gateConfig.applyConfiguredOverrides?.(overrides, configured.parsed);
     }
   }
-  return undefined;
 }
 
 export async function applyPresetManagedFileConfig(
