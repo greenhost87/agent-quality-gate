@@ -54,27 +54,28 @@ describe('structured diagnostics review regressions R2-R4', () => {
     });
   }
 
-  it('R2: empty stdout with crash exit stays an execution failure', () => {
-    const result = checkResultFromOxlintToolRun(
-      { exitCode: 2, stdout: '', stderr: 'boom' },
-      new Set(),
-    );
-    expect(result.exitCode).toBe(2);
-    expect(result.failures?.[0]?.message).toContain('boom');
-  });
-
-  it('R2: empty diagnostics with crash exit and stderr stays an execution failure', () => {
-    const result = checkResultFromOxlintToolRun(
-      {
+  for (const { title, stdout, ignored } of [
+    { title: 'empty stdout', stdout: '', ignored: [] },
+    {
+      title: 'empty diagnostics',
+      stdout: JSON.stringify({ diagnostics: [] }),
+      ignored: ['no-debugger'],
+    },
+  ]) {
+    it('R2: ' + title + ' with crash exit stays an execution failure', () => {
+      const stderr = 'fatal tool failure';
+      const result = checkResultFromOxlintToolRun(
+        { exitCode: 2, stdout, stderr },
+        new Set(ignored),
+      );
+      expect(result).toMatchObject({
         exitCode: 2,
-        stdout: JSON.stringify({ diagnostics: [] }),
-        stderr: 'fatal tool failure',
-      },
-      new Set(['no-debugger']),
-    );
-    expect(result.exitCode).toBe(2);
-    expect(result.failures?.[0]?.message).toContain('fatal tool failure');
-  });
+        diagnostics: [],
+        failures: [{ stderr, stdout }],
+      });
+      expect(result.failures?.[0]?.message).toContain(stderr);
+    });
+  }
 
   it('R3: grouped diagnostics preserve related labels and omit help', () => {
     const text = renderDiagnosticBlocks(

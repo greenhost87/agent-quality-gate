@@ -79,7 +79,7 @@ Optional preset repositories (for example `aqg-presets`) can import `executeVeri
 
 ## Audit AQG's own tests
 
-`bun run verify` applies the repository rules to tests. Each shipped preset checks its tests with the rules for that package. Fallow compares tests across packages. The test-quality plugin checks repeated cases and trivial assertions in unit and integration tests. Every static error fails verification. Keep unit tests in memory. Name tests that need a real filesystem, child process or database with the suffix `.integration.test.ts`. Local integration tests run during `bun run test`. The PostgreSQL suite uses `bun run test -- --integration`.
+`bun run verify` applies the repository rules to tests. Each shipped preset checks its tests with the rules for that package. Fallow compares tests across packages. AQG self-verification includes test blocks of five lines or fewer. The test-quality plugin checks repeated cases and trivial assertions in unit and integration tests. Every static error fails verification. Keep unit tests in memory. Name tests that need a real filesystem, child process or database with the suffix `.integration.test.ts`. Local integration tests run during `bun run test`. The PostgreSQL suite uses `bun run test -- --integration`.
 
 Use `bun run test:quality --lint-only` for a static report without running tests. Run `bun run test:quality --json` for all static findings and observed operation counts per package. This command runs the ordinary Bun suites sequentially. Install the package dependencies first. The default report includes existing findings. Add `--strict` to fail on any finding or measured operation. Both commands exclude mutation testing.
 

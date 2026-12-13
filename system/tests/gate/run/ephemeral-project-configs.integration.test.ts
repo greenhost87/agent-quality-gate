@@ -40,10 +40,9 @@ describe('removeEphemeralProjectConfigs', () => {
       fallowConfigPaths: [fallowConfigPath],
     });
 
-    expect(existsSync(oxlintConfigPath)).toBe(false);
-    expect(existsSync(fallowConfigPath)).toBe(false);
-    expect(existsSync(oxlintDir)).toBe(false);
-    expect(existsSync(fallowDir)).toBe(false);
+    for (const path of [oxlintConfigPath, fallowConfigPath, oxlintDir, fallowDir]) {
+      expect(existsSync(path), path).toBe(false);
+    }
     expect(existsSync(join(projectRoot, '.aqg'))).toBe(true);
   });
 

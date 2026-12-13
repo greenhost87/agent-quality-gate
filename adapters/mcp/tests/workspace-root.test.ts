@@ -5,15 +5,11 @@ import { describe, expect, it } from 'bun:test';
 
 import { canonicalizePath } from '#system/process/files/paths.js';
 import { agentQualityGateHome } from '#system/config/agent-quality-gate-home.js';
-import { writeYamlConfig, projectConfig } from '#system/tests/support/config-fixtures.js';
+import { writeProjectConfig } from '#system/tests/support/config-fixtures.js';
 import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.js';
 import { resolveMcpWorkspaceRoot, type McpRootsClient } from '../workspace-root.js';
 
 useIsolatedAgentQualityGateHome();
-
-async function writeConfig(projectRoot: string): Promise<string> {
-  return writeYamlConfig(agentQualityGateHome(), projectConfig(projectRoot));
-}
 
 function createClient(options: CreateClientOptions): McpRootsClient {
   return {
@@ -30,7 +26,7 @@ describe('resolveMcpWorkspaceRoot', () => {
     const projectRoot = import.meta.dir;
     const resolution = await resolveMcpWorkspaceRoot(createClient({}), {
       hostCwd: projectRoot,
-      configPath: await writeConfig(projectRoot),
+      configPath: await writeProjectConfig(projectRoot),
     });
     expect(resolution).toEqual({ root: canonicalizePath(projectRoot), source: 'hc' });
   });
@@ -38,7 +34,7 @@ describe('resolveMcpWorkspaceRoot', () => {
   it('uses process cwd when Roots are unavailable and host cwd is omitted', async () => {
     const projectRoot = process.cwd();
     const resolution = await resolveMcpWorkspaceRoot(createClient({}), {
-      configPath: await writeConfig(projectRoot),
+      configPath: await writeProjectConfig(projectRoot),
     });
     expect(resolution).toEqual({ root: canonicalizePath(projectRoot), source: 'pc' });
   });
@@ -50,7 +46,7 @@ describe('resolveMcpWorkspaceRoot', () => {
       createClient({ roots: [pathToFileURL(projectRoot).href] }),
       {
         hostCwd: other,
-        configPath: await writeConfig(projectRoot),
+        configPath: await writeProjectConfig(projectRoot),
       },
     );
     expect(resolution).toEqual({ root: canonicalizePath(projectRoot), source: 'mr' });
@@ -61,7 +57,7 @@ describe('resolveMcpWorkspaceRoot', () => {
     const projectRoot = import.meta.dir;
     const resolution = await resolveMcpWorkspaceRoot(createClient({}), {
       hostCwd: parent,
-      configPath: await writeConfig(projectRoot),
+      configPath: await writeProjectConfig(projectRoot),
     });
     expect(resolution).toEqual({ source: 'hc' });
   });

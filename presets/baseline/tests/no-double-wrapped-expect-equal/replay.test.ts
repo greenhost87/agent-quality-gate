@@ -7,7 +7,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { replayCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 import { HOT } from 'agent-quality-gate/testing/oxlint';
-import { readRuleFixture } from 'agent-quality-gate/internal/presets/baseline/tests/support/read-rule-fixture.ts';
+import { readRuleFixture } from 'agent-quality-gate/internal/presets/_shared/tests/read-rule-fixture.ts';
 
 import { noDoubleWrappedExpectEqualBench } from './bench.ts';
 describe('no-double-wrapped-expect-equal visitors', () => {

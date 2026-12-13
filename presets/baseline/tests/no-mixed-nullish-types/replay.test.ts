@@ -6,7 +6,7 @@ import {
 import { describe } from 'bun:test';
 
 import { HOT } from 'agent-quality-gate/testing/oxlint';
-import { typeFixture } from 'agent-quality-gate/internal/presets/baseline/tests/support/read-rule-fixture.ts';
+import { typeFixture } from 'agent-quality-gate/internal/presets/_shared/tests/read-rule-fixture.ts';
 
 import { noMixedNullishTypesBench } from './bench.ts';
 

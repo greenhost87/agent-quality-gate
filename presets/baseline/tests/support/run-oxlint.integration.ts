@@ -1,3 +1,5 @@
+import { packagedAssetsDirectory, readOxlintConfig } from 'agent-quality-gate/shared/verify';
+import * as v from 'valibot';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -33,4 +35,12 @@ export function lintBaselineFixtures(
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
+}
+
+export function packagedRulesFor(pattern: string) {
+  const { overrides } = readOxlintConfig(packagedAssetsDirectory());
+  const filesSchema = v.array(v.string());
+  const entry = overrides?.find(({ files }) => v.is(filesSchema, files) && files.includes(pattern));
+  if (!entry?.rules) throw new Error('Missing packaged rules for ' + pattern);
+  return v.parse(v.looseObject({}), entry.rules);
 }

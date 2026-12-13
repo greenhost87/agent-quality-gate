@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { replayCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 import rule from 'agent-quality-gate/internal/presets/baseline/oxlint/rules/no-nullish-except-undefined.ts';
-import { readRuleFixture } from 'agent-quality-gate/internal/presets/baseline/tests/support/read-rule-fixture.ts';
+import { readRuleFixture } from 'agent-quality-gate/internal/presets/_shared/tests/read-rule-fixture.ts';
 
 test('allows standalone void returns and asynchronous results', () => {
   const result = replayCreateOnceRule({

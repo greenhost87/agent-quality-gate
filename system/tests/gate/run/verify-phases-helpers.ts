@@ -156,7 +156,7 @@ export function emptyToolResult(args: readonly string[] = [], name = 'fallow') {
 
 export function observingToolRun(
   observe: (options: NodeProcessRunOptions) => void | Promise<void>,
-): VerifyToolHandler {
+): ToolRunner {
   return async (options) => {
     await observe(options);
     return emptyToolResult(options.args, options.name);

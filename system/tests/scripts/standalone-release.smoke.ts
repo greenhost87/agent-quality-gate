@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 
+import { processOutput } from '../support/process-output.ts';
 import { checkInventory, checkInventoryRequirement } from './standalone-release-inventory.ts';
 import { checkStandaloneMcp } from './standalone-mcp.ts';
 import assert from 'node:assert/strict';
@@ -70,15 +71,32 @@ async function invoke(
     child.kill();
   }, 60_000);
   try {
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    return { stdout, stderr, exitCode };
+    return await processOutput(child);
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function checkConcurrentStarts(binary: string) {
+  const start = async () => invoke(binary, ['--version']);
+  for (const result of await Promise.all([start(), start()])) {
+    assert.equal(result.exitCode, 0, JSON.stringify(result));
+    assert.equal(result.stdout.trim(), packageJson.version);
+    assert.equal(result.stderr, '');
+  }
+}
+
+async function expectRefusal(
+  binary: string,
+  command: string[],
+  pattern: RegExp,
+  path: string,
+  content: string,
+) {
+  const refused = await invoke(binary, command);
+  assert.notEqual(refused.exitCode, 0);
+  assert.match(refused.stderr, pattern);
+  assert.equal(await readTextFile(path), content);
 }
 
 async function verify(
@@ -153,25 +171,13 @@ try {
   const extractedBinary = join(portable, 'aqg');
   await cp(join(workspace, 'package', 'aqg'), extractedBinary);
   await rm(join(workspace, 'package'), { recursive: true });
-  const coldStarts = await Promise.all([
-    invoke(extractedBinary, ['--version']),
-    invoke(extractedBinary, ['--version']),
-  ]);
-  for (const result of coldStarts) {
-    assert.equal(result.exitCode, 0, JSON.stringify(result));
-    assert.equal(result.stdout.trim(), packageJson.version);
-    assert.equal(result.stderr, '');
-  }
+  await checkConcurrentStarts(extractedBinary);
   const runtimeEntries = await readdir(join(gateHome, 'runtime'));
   assert.equal(runtimeEntries.length, 1);
   const runtime = join(gateHome, 'runtime', runtimeEntries[0] ?? '');
   for (const resource of ['.ready', 'dist/configs/global-config.yaml']) {
     await rm(join(runtime, resource));
-    const starts = await Promise.all([
-      invoke(extractedBinary, ['--version']),
-      invoke(extractedBinary, ['--version']),
-    ]);
-    for (const result of starts) assert.equal(result.exitCode, 0, JSON.stringify(result));
+    await checkConcurrentStarts(extractedBinary);
     assert.equal(await file(join(runtime, resource)).exists(), true);
   }
   console.log('PASS concurrent offline starts and repair of a damaged runtime');
@@ -189,10 +195,7 @@ try {
     ['extract', 'occupied'],
     ['install', '--prefix', 'occupied', '--codex', '--skip-presets'],
   ]) {
-    const refused = await invoke(extractedBinary, command);
-    assert.notEqual(refused.exitCode, 0);
-    assert.match(refused.stderr, /Refusing to replace/);
-    assert.equal(await readTextFile(keep), 'keep');
+    await expectRefusal(extractedBinary, command, /Refusing to replace/, keep, 'keep');
   }
   console.log('PASS install and extract preserve unrelated directories');
   const oldPrefix = join(project, 'old-aqg');
@@ -205,10 +208,13 @@ try {
     ['install', '--prefix', oldPrefix, '--codex', '--wire-only'],
     ['install', '--version', '2.0.0', '--codex'],
   ]) {
-    const refused = await invoke(extractedBinary, command);
-    assert.notEqual(refused.exitCode, 0);
-    assert.match(refused.stderr, /Incompatible AQG version 2\.0\.0/u);
-    assert.equal(await readTextFile(oldManifest), original);
+    await expectRefusal(
+      extractedBinary,
+      command,
+      /Incompatible AQG version 2\.0\.0/u,
+      oldManifest,
+      original,
+    );
   }
   await rm(oldPrefix, { recursive: true });
   console.log('PASS incompatible releases are rejected before downloads or replacement');

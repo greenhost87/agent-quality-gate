@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
-import { packagedAssetsDirectory, readOxlintConfig } from 'agent-quality-gate/shared/verify';
-import { lintBaselineFixtures } from 'agent-quality-gate/internal/presets/baseline/tests/support/run-oxlint.integration.ts';
+import {
+  lintBaselineFixtures,
+  packagedRulesFor,
+} from 'agent-quality-gate/internal/presets/baseline/tests/support/run-oxlint.integration.ts';
 
 const rule = 'aqg/no-empty-interfaces';
 const emptyObjectType = 'typescript/no-empty-object-type';
@@ -36,16 +38,7 @@ test('AQG handles empty interfaces and TypeScript handles empty object types wit
 });
 
 test('assets keeps no-empty-object-type interface-always object-never', () => {
-  const config = readOxlintConfig(packagedAssetsDirectory());
-  const expected = [...emptyObjectSetting];
-  const jsOverride = config.overrides?.find((entry) => {
-    const files = (entry as { files?: string[] }).files;
-    return files?.includes('**/*.{js,jsx,mjs,cjs}');
-  }) as { rules?: Record<string, unknown> } | undefined;
-  const tsOverride = config.overrides?.find((entry) => {
-    const files = (entry as { files?: string[] }).files;
-    return files?.includes('**/*.{ts,tsx,mts,cts}');
-  }) as { rules?: Record<string, unknown> } | undefined;
-  expect(jsOverride?.rules?.[emptyObjectType]).toEqual(expected);
-  expect(tsOverride?.rules?.[emptyObjectType]).toEqual(expected);
+  for (const pattern of ['**/*.{js,jsx,mjs,cjs}', '**/*.{ts,tsx,mts,cts}']) {
+    expect(packagedRulesFor(pattern)[emptyObjectType], pattern).toEqual(emptyObjectSetting);
+  }
 });

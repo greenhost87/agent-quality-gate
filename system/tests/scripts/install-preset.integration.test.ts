@@ -27,17 +27,20 @@ beforeAll(async () => {
   destination = await installPresetFromSource(source);
 });
 
-it('bundles the TypeScript plugin and rewrites its entry in the installed manifest', async () => {
+it('rewrites the plugin entry in the installed manifest', async () => {
   const manifest = await parsePresetManifest(join(destination, 'manifest.json'));
   expect(manifest.oxlint.plugins).toEqual([{ name: 'demo-oxlint', specifier: 'plugin.js' }]);
-  expect(await readTextFile(join(destination, 'plugin.js'))).toContain('demo-oxlint');
-  expect(existsSync(join(destination, 'plugin.ts'))).toBe(false);
 });
 
-it('bundles the check module with its local dependency', async () => {
-  expect(await readTextFile(join(destination, 'check.js'))).toContain('from-helper');
-  expect(existsSync(join(destination, 'check.ts'))).toBe(false);
-});
+for (const [moduleName, content] of Object.entries({
+  plugin: 'demo-oxlint',
+  check: 'from-helper',
+})) {
+  it('bundles ' + moduleName + ' without the TypeScript source', async () => {
+    expect(await readTextFile(join(destination, moduleName + '.js'))).toContain(content);
+    expect(existsSync(join(destination, moduleName + '.ts'))).toBe(false);
+  });
+}
 
 it('packages byte and syntax hashes of the managed TypeScript source', async () => {
   const manifest = await parsePresetManifest(join(destination, 'manifest.json'));

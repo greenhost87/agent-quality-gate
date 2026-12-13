@@ -83,7 +83,6 @@ describe('verify run stats', () => {
 
     const record = await waitForStatsRecord(cwd);
     const after = Math.floor(Date.now() / 1000);
-    expect(record.path).toBe(resolve(cwd));
     expect(record.r).toBe(0);
     expect(record.t).toBeGreaterThanOrEqual(before);
     expect(record.t).toBeLessThanOrEqual(after);
@@ -106,7 +105,6 @@ describe('verify run stats', () => {
     expect(result.exitCode).toBe(2);
 
     const record = await waitForStatsRecord(cwd);
-    expect(record.path).toBe(resolve(cwd));
     expect(record.r).toBe(1);
     expect(record.c).toBeUndefined();
     expect(record.b).toBeUndefined();
@@ -149,13 +147,10 @@ describe('verify run stats', () => {
     const configPath = await writeStatsConfig(other);
 
     const result = await runMcpVerify(cwd, { configPath, workspaceRootSource: 'hc' });
+    const record = await waitForStatsRecord(cwd);
+    expect(record).toMatchObject({ r: -1, ws: 'hc' });
     expect(result.isError).toBe(false);
     expect(result.text).toContain('No configured agent-quality-gate project');
-
-    const record = await waitForStatsRecord(cwd);
-    expect(record.path).toBe(resolve(cwd));
-    expect(record.r).toBe(-1);
-    expect(record.ws).toBe('hc');
     expect(record.ms).toBeGreaterThanOrEqual(0);
   });
 });

@@ -13,6 +13,7 @@ test('Bun and Vitest rules respect suite boundaries, import aliases, shadowing a
     diagnostics(path)
       .map((report) => report.code)
       .sort();
+  const matcher = 'test-quality(require-expect-matcher)';
   const io = 'test-quality(no-unit-io)';
   const install = 'test-quality(no-test-install)';
   const trivial = 'test-quality(no-trivial-assertion)';
@@ -22,7 +23,8 @@ test('Bun and Vitest rules respect suite boundaries, import aliases, shadowing a
     trivial,
     io,
     io,
+    matcher,
   ]);
-  expect(codes('vitest.spec.ts')).toEqual([trivial, trivial, trivial, io, io]);
-  expect(codes('vitest.integration.test.ts')).toEqual([install, trivial]);
+  expect(codes('vitest.spec.ts')).toEqual([trivial, trivial, trivial, io, io, matcher]);
+  expect(codes('vitest.integration.test.ts')).toEqual([install, trivial, matcher]);
 });

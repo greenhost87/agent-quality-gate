@@ -17,46 +17,30 @@ function combinedRun(check: object): ToolRunResult {
   };
 }
 
-test('hygiene fails closed when issue totals only have unrecognized findings', () => {
-  const result = checkResultFromFallowCombinedHygieneToolRun(
-    combinedRun({ total_issues: 2, custom_policy_findings: [{}, {}] }),
-  );
-  expect(result.exitCode).toBe(1);
-  expect(result.failures?.[0]?.message ?? '').toContain(
-    'total_issues without recognizable findings',
-  );
-});
-
 test('structural findings count toward total_issues and stay in the UI group', () => {
   for (const key of ['prop_drilling_chains', 'thin_wrappers', 'duplicate_prop_shapes'] as const) {
     const result = checkResultFromFallowCombinedHygieneToolRun(
       combinedRun({ total_issues: 1, [key]: structural[key] }),
     );
-    expect(result.exitCode).toBe(0);
-    expect(result.diagnostics).toEqual([]);
-    expect(result.failures).toBeUndefined();
+    expect(result, key).toEqual({ exitCode: 0, diagnostics: [] });
   }
 });
 
-test('manifest-declared external finding keys attribute their issue totals', () => {
-  const attributed = checkResultFromFallowCombinedHygieneToolRun(
-    combinedRun({ total_issues: 2, custom_policy_findings: [{}, {}] }),
-    ['custom_policy_findings'],
-  );
+test('hygiene attributes custom findings only when declared by a manifest', () => {
+  const report = combinedRun({ total_issues: 2, custom_policy_findings: [{}, {}] });
+  const attributed = checkResultFromFallowCombinedHygieneToolRun(report, [
+    'custom_policy_findings',
+  ]);
   expect(attributed.exitCode).toBe(0);
   expect(attributed.failures).toBeUndefined();
-});
-
-test('hygiene reports unattributed totals and accepts a clean total', () => {
-  const unattributed = checkResultFromFallowCombinedHygieneToolRun(
-    combinedRun({ total_issues: 1 }),
-  );
-  expect(unattributed.exitCode).toBe(1);
-  expect(unattributed.failures?.[0]?.message ?? '').toContain(
-    'total_issues without recognizable findings',
-  );
-  const clean = checkResultFromFallowCombinedHygieneToolRun(combinedRun({ total_issues: 0 }));
-  expect(clean.exitCode).toBe(0);
+  for (const raw of [report, combinedRun({ total_issues: 1 })]) {
+    const rejected = checkResultFromFallowCombinedHygieneToolRun(raw);
+    expect(rejected.exitCode).toBe(1);
+    expect(rejected.failures?.[0]?.message).toContain('total_issues without recognizable findings');
+  }
+  expect(
+    checkResultFromFallowCombinedHygieneToolRun(combinedRun({ total_issues: 0 })).exitCode,
+  ).toBe(0);
 });
 
 test('unlisted binaries keep their primary and related usage sites', () => {

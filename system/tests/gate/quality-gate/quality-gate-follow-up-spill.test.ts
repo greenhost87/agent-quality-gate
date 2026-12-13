@@ -182,7 +182,6 @@ describe('followUpForSettledResult diagnostic spill', () => {
       throw new Error('expected follow-up message');
     }
     expect(lineCount(message)).toBe(VERIFY_FAILURE_MAX_LINES);
-    expect(message).not.toContain(VERIFY_FAILURE_LOG_RELATIVE_PATH);
-    expect(existsSync(join(projectRoot, VERIFY_FAILURE_LOG_RELATIVE_PATH))).toBe(false);
+    expectNoSpill(message, projectRoot);
   });
 });

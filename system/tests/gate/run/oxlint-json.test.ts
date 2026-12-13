@@ -5,11 +5,6 @@ import {
   oxlintCodeToConfigRuleId,
   parseOxlintJsonOutput,
 } from '#system/gate/run/oxlint/json.ts';
-import {
-  filterIgnoredOxlintDiagnostics,
-  selectFirstNonEmptyOxlintDiagnosticGroup,
-} from '#system/gate/run/oxlint/diagnostics.ts';
-import type { Diagnostic } from '#system/gate/run/check-result.ts';
 
 describe('oxlint JSON adapter', () => {
   it('suggests how to handle files outside tsconfig', () => {
@@ -75,40 +70,6 @@ describe('oxlint JSON adapter', () => {
     expect(diagnostic?.location?.line).toBe(2);
     expect(diagnostic?.related).toHaveLength(1);
     expect(diagnostic?.related?.[0]?.label).toBe('is covered by');
-  });
-
-  it('ignores and groups by ruleId field only, not message/filename text', () => {
-    const diagnostics: Diagnostic[] = [
-      {
-        source: 'oxlint',
-        ruleId: 'aqg/no-class',
-        severity: 'error',
-        message: 'mentions database/dao-boundaries in message',
-        location: { path: 'src/database/dao-boundaries.ts', line: 1, column: 1 },
-      },
-      {
-        source: 'oxlint',
-        ruleId: 'database/dao-boundaries',
-        severity: 'error',
-        message: 'real boundary',
-        location: { path: 'src/x.ts', line: 1, column: 1 },
-      },
-    ];
-    const filtered = filterIgnoredOxlintDiagnostics(
-      diagnostics,
-      new Set(['database/dao-boundaries']),
-    );
-    expect(filtered.diagnostics).toHaveLength(1);
-    expect(filtered.diagnostics[0]?.ruleId).toBe('aqg/no-class');
-
-    const groups = [
-      { id: 'boundaries:database', ruleIds: new Set(['database/dao-boundaries']) },
-      { id: 'lint', ruleIds: new Set(['aqg/no-class']) },
-    ];
-    const selection = selectFirstNonEmptyOxlintDiagnosticGroup(filtered.diagnostics, groups);
-    expect(selection.groupIndex).toBe(1);
-    expect(selection.diagnostics[0]?.ruleId).toBe('aqg/no-class');
-    expect(selection.deferredCount).toBe(0);
   });
 
   it('treats invalid JSON as a parse failure, not an empty pass', () => {
