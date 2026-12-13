@@ -1,4 +1,7 @@
-import type { FallowPolicy } from '#system/config/project-policy/project-policy.js';
+import type {
+  FallowDuplicatesPolicy,
+  FallowPolicy,
+} from '#system/config/project-policy/project-policy.js';
 import {
   ANALYZERS,
   analyzerExecutable,
@@ -91,6 +94,7 @@ export type FallowConfigInputs = {
   ignorePatterns: readonly string[];
   fallowIgnoreDependencies: readonly string[];
   policy?: FallowPolicy;
+  testDirectories?: readonly string[];
   extraRules?: Readonly<Record<string, string>>;
   duplicatesOnly?: boolean;
   duplicateIgnores?: readonly string[];
@@ -106,22 +110,30 @@ export function buildFallowConfig(inputs: FallowConfigInputs): FallowConfig {
     duplicatesOnly,
     extraRules,
   } = inputs;
-  const { production, ...common } = policy ?? {};
-  // Only the combined launch analyzes production. Keep test sources for clone detection.
-  const ignored = duplicatesOnly ? [] : (production?.ignore ?? []);
+  const { production, duplicates, ignoreDependencies, rules, ...common } = policy ?? {};
+  const productionIgnores = [
+    ...(production?.ignore ?? []),
+    ...(inputs.testDirectories ?? []).map((directory) => directory + '/**'),
+  ];
   return {
     ...packaged,
     ...common,
-    rules: { ...packaged.rules, ...extraRules },
+    rules: { ...packaged.rules, ...extraRules, ...rules },
     entry: [...entries],
-    ignorePatterns: [...ignorePatterns, ...ignored],
-    ignoreDependencies: [...(packaged.ignoreDependencies ?? []), ...fallowIgnoreDependencies],
+    ignorePatterns: [...ignorePatterns],
+    ignoreDependencies: [
+      ...(packaged.ignoreDependencies ?? []),
+      ...(ignoreDependencies ?? []),
+      ...fallowIgnoreDependencies,
+    ],
+    duplicates: duplicateOptions(
+      packaged.duplicates,
+      duplicates,
+      duplicatesOnly ? inputs.duplicateIgnores : undefined,
+    ),
     ...(duplicatesOnly
-      ? {
-          production: false,
-          duplicates: duplicateOptions(packaged.duplicates, inputs.duplicateIgnores),
-        }
-      : {}),
+      ? { production: false }
+      : { production: { deadCode: true, health: true, dupes: false, ignore: productionIgnores } }),
   };
 }
 
@@ -136,9 +148,18 @@ export async function writeFallowConfig(
   return configPath;
 }
 
-function duplicateOptions(raw: object | undefined, extra: readonly string[] = []) {
+function duplicateOptions(
+  raw: object | undefined,
+  settings?: FallowDuplicatesPolicy,
+  extra: readonly string[] = [],
+) {
   const parsed = v.parse(v.looseObject({ ignore: v.optional(v.array(v.string()), []) }), raw ?? {});
-  return { ...parsed, ignoreDefaults: false, ignore: [...parsed.ignore, ...extra] };
+  return {
+    ignoreDefaults: false,
+    ...parsed,
+    ...settings,
+    ignore: [...parsed.ignore, ...(settings?.ignore ?? []), ...extra],
+  };
 }
 
 /**
@@ -199,9 +220,10 @@ function oxlintExecutionFailureBeforeIgnore(
 }
 
 function oxlintParseFailureResult(oxlintRaw: ToolRunResult, parseReason: string): CheckResult {
+  const detail = `${parseReason} (exit ${String(oxlintRaw.exitCode)}, stdout ${String(Buffer.byteLength(oxlintRaw.stdout))} bytes)`;
   return failedCheckResult(
     oxlintRaw.exitCode === 0 ? 1 : oxlintRaw.exitCode,
-    withTsconfigHint(firstNonEmptyTrimmed(oxlintRaw.stderr, oxlintRaw.stdout, parseReason)),
+    withTsconfigHint([oxlintRaw.stderr.trimEnd(), detail].filter(Boolean).join('\n')),
     {
       stdout: oxlintRaw.stdout,
       stderr: oxlintRaw.stderr,

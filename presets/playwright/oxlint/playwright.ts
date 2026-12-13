@@ -28,6 +28,7 @@ const playwrightBoundarySchema = [
     type: 'object',
     additionalProperties: false,
     properties: {
+      configPath: { type: 'string' },
       e2eDirectory: { type: 'string' },
       externalMockOrigins: { type: 'array', items: { type: 'string' } },
       processRunnerImports: { type: 'array', items: { type: 'string' } },
@@ -114,12 +115,6 @@ function isPlaywrightConfigComplete(config: ESTree.ObjectExpression): boolean {
   );
 }
 
-function reportE2eFilename(context: Context, node: ESTree.Program, relativePath: string): void {
-  if (!allowedE2eSourcePattern.test(relativePath)) {
-    context.report({ node, messageId: 'filename' });
-  }
-}
-
 function reportE2eImports(
   context: Context,
   node: ESTree.ImportDeclaration,
@@ -186,27 +181,34 @@ export const e2eRunner = defineRule({
       launch:
         'Playwright e2e must use the page fixture; do not call chromium.launch, firefox.launch, or webkit.launch.',
       spawn:
-        'Playwright e2e must not spawn the app server; declare webServer in playwright.config.ts.',
-      filename: 'Playwright e2e specs must be named tests/e2e/**/*.pw.ts.',
+        'Playwright e2e must not spawn the app server; declare webServer in the Playwright configuration.',
+      filename: 'Playwright e2e specs must be named {{ directory }}/**/*.pw.ts.',
       bunHook:
-        'Playwright e2e must not import tests/setup/testDatabase.ts; start the app through playwright.config webServer.',
+        'Playwright e2e must not import the Bun test database helper; start the app through Playwright webServer.',
     },
   },
   createOnce(context) {
     let relativePath = '';
+    let e2eDirectory = '';
     let processRunnerImports: ReadonlySet<string> = new Set();
     return {
       before() {
         relativePath = projectPath(context);
         const options = v.parse(PlaywrightOptionsSchema, context.options[0] ?? {});
+        e2eDirectory = options.e2eDirectory;
         processRunnerImports = new Set(options.processRunnerImports);
-        if (!isInConfiguredDirectory(relativePath, options.e2eDirectory)) {
+        if (
+          relativePath === options.configPath ||
+          !isInConfiguredDirectory(relativePath, e2eDirectory)
+        ) {
           return false;
         }
         return undefined;
       },
       Program(node) {
-        reportE2eFilename(context, node, relativePath);
+        if (!allowedE2eSourcePattern.test(relativePath)) {
+          context.report({ node, messageId: 'filename', data: { directory: e2eDirectory } });
+        }
       },
       ImportDeclaration(node) {
         reportE2eImports(context, node, processRunnerImports);
@@ -249,7 +251,13 @@ export const e2eBlackBox = defineRule({
 export const playwrightConfig = defineRule({
   meta: {
     type: 'problem',
-    schema: [],
+    schema: [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { configPath: { type: 'string' } },
+      },
+    ],
     messages: {
       required: 'Playwright config must set use.baseURL and webServer.',
     },
@@ -257,7 +265,13 @@ export const playwrightConfig = defineRule({
   createOnce(context) {
     return {
       before() {
-        if (!playwrightConfigPattern.test(projectPath(context))) {
+        const { configPath } = v.parse(PlaywrightOptionsSchema, context.options[0] ?? {});
+        const filename = projectPath(context);
+        if (
+          configPath === undefined
+            ? !playwrightConfigPattern.test(filename)
+            : filename !== configPath
+        ) {
           return false;
         }
         return undefined;

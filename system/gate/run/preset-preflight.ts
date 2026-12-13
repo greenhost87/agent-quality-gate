@@ -13,6 +13,7 @@ import { runActivePresetPreflights } from '#system/presets/load-preset-check.js'
 import {
   applyPresetGateConfig,
   applyPresetManagedFileConfig,
+  validatePresetOptions,
 } from '#system/presets/load-preset-gate-config.js';
 import type {
   ActivatedPreset,
@@ -121,6 +122,8 @@ export async function preparePresetChecks(
   let contract;
   try {
     const resolvedContract = await resolvePresetContract(presetNames, baselinePreset);
+    const configError = await validatePresetOptions(resolvedContract.activated, presetConfig);
+    if (configError) return opaqueCheckResult(2, configError);
     contract = {
       ...resolvedContract,
       files: await applyPresetManagedFileConfig(
@@ -207,13 +210,7 @@ export async function runPresetPreflight(
     files: [...override.files],
     rules: { ...override.rules },
   }));
-  const configError = await applyPresetGateConfig(
-    rules,
-    contract.activated,
-    presetConfig,
-    overrides,
-  );
-  if (configError) return opaqueCheckResult(2, configError);
+  await applyPresetGateConfig(rules, contract.activated, presetConfig, overrides);
   const jestActive = contract.names.includes('jest');
   if (jestActive && policy.testRunner === 'bun') {
     return opaqueCheckResult(2, 'verify: the Jest preset cannot be active with testRunner: bun\n');

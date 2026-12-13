@@ -8,14 +8,7 @@ import type { AdapterGateOptions } from './adapter-gate.js';
 import { runSessionStopHookMain } from './run-session-stop-hook.js';
 import { SessionStopHookBaseSchema } from './session-stop-hook-input.js';
 import type { StopSessionHarness } from './stop-session-attempts.js';
-export type CodexStopHookInput = {
-  hook_event_name?: string;
-  agent_id?: string;
-  cwd: string;
-  session_id: string;
-  transcript_path: string | null;
-  stop_hook_active: boolean;
-};
+export type CodexStopHookInput = v.InferOutput<typeof CodexStopHookInputSchema>;
 
 export type CodexStopHookOutput = {
   decision?: 'block';
@@ -49,7 +42,9 @@ const ClaudeStopHookInputSchema = v.object({
 
 const CodexStopHookInputSchema = v.object({
   ...SessionStopHookBaseSchema.entries,
-  transcript_path: v.nullable(v.string()),
+  hook_event_name: v.optional(v.string()),
+  agent_id: v.optional(v.string()),
+  transcript_path: v.optional(v.nullable(v.string())),
 });
 
 function isClaudeStopHookInput(value: unknown): value is ClaudeStopHookInput {
@@ -69,7 +64,7 @@ function claudeContinuation(message: string): ClaudeStopHookOutput {
   };
 }
 
-function codexContinuation(message: string): CodexStopHookOutput {
+function blockStop(message: string): CodexStopHookOutput {
   return {
     decision: 'block',
     reason: message,
@@ -84,7 +79,7 @@ async function handleSubagent(
   return handleSessionStopQualityGate(
     { ...input, session_id: input.session_id + ':subagent:' + (input.agent_id ?? 'unknown') },
     { ...options, readOnly: true },
-    { harness, shouldSkip: () => false, formatContinuation: codexContinuation },
+    { harness, shouldSkip: () => false, formatContinuation: blockStop },
   );
 }
 
@@ -99,6 +94,7 @@ export async function handleClaudeStop(
       (input.background_tasks !== undefined && input.background_tasks.length > 0) ||
       transcriptEndsWithAskUserQuestion(input.transcript_path),
     formatContinuation: claudeContinuation,
+    formatUnavailable: blockStop,
   });
 }
 
@@ -112,7 +108,7 @@ export async function handleCodexStop(
     shouldSkip: () =>
       typeof input.transcript_path === 'string' &&
       transcriptEndsWithAskUserInput(input.transcript_path),
-    formatContinuation: codexContinuation,
+    formatContinuation: blockStop,
   });
 }
 

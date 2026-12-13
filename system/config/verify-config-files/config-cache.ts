@@ -7,7 +7,7 @@ import { agentQualityGateHome } from '../agent-quality-gate-home.ts';
 import { projectArtifactRunId } from '../project-artifacts.ts';
 
 // Bump when rendering changes without a corresponding change in the inputs.
-const FORMAT_VERSION = 1;
+const FORMAT_VERSION = 2;
 
 function readIfAvailable(path: string): Buffer | undefined {
   try {

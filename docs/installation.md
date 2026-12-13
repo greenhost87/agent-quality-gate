@@ -71,12 +71,12 @@ Download the executable for your machine and `SHA256SUMS` from the [latest relea
 | Linux ARM64         | `aqg-<version>-linux-arm64`  |
 | Linux x64           | `aqg-<version>-linux-x64`    |
 
-For example, after downloading version 3.0.0 for macOS Apple Silicon:
+For example, after downloading version 3.0.1 for macOS Apple Silicon:
 
 ```bash
-grep '  aqg-3.0.0-darwin-arm64$' SHA256SUMS | shasum -a 256 --check
-chmod +x aqg-3.0.0-darwin-arm64
-mv aqg-3.0.0-darwin-arm64 aqg
+grep '  aqg-3.0.1-darwin-arm64$' SHA256SUMS | shasum -a 256 --check
+chmod +x aqg-3.0.1-darwin-arm64
+mv aqg-3.0.1-darwin-arm64 aqg
 ./aqg install --cursor --claude --codex
 ```
 
@@ -121,7 +121,7 @@ Harness selection:
 ```bash
 bun ./system/install/cli.ts --pi
 bun ./system/install/cli.ts --pi --cursor --claude --codex
-bun ./system/install/cli.ts --version 3.0.0
+bun ./system/install/cli.ts --version 3.0.1
 bun ./system/install/cli.ts --prefix /tmp/aqg-install
 bun ./system/install/cli.ts --wire-only --cursor
 ```

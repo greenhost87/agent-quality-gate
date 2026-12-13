@@ -1,3 +1,3 @@
 export class Repository {
-  readonly name = 'alerts';
+  readonly name = 'catalog';
 }

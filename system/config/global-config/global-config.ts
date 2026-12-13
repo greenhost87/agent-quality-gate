@@ -81,36 +81,17 @@ const AutoFixSchema = v.strictObject({
   fallow: v.optional(v.boolean()),
 });
 
-function hasInvalidProjectOptionShapes(raw: ProjectRaw): boolean {
-  const presetsInvalid =
-    raw.presets !== undefined &&
-    !v.safeParse(UnknownArraySchema, raw.presets).success &&
-    !isPlainObject(raw.presets);
-  const autoFixInvalid =
-    raw.autoFix !== undefined && !v.safeParse(AutoFixSchema, raw.autoFix).success;
-  return presetsInvalid || autoFixInvalid;
-}
-
-function projectFromRaw(raw: ProjectRaw): GlobalProject | null {
-  if (raw.root === undefined || !isAbsolute(raw.root)) {
-    return null;
-  }
-  const entries = nonEmptyStringArray({ items: raw.entries });
-  if (entries === undefined || invalidProjectRelativeEntries(entries) !== undefined) {
-    return null;
-  }
+function projectFromRaw(raw: ProjectRaw, root: string, entries: string[]): GlobalProject {
   const ignorePatterns = nonEmptyStringArray({ items: raw.ignorePatterns });
-  if (hasInvalidProjectOptionShapes(raw)) return null;
   const presetSections = resolvePresetSections(raw);
-  const autoFix = v.safeParse(AutoFixSchema, raw.autoFix);
   const project: GlobalProject = {
-    root: canonicalizePath(raw.root),
+    root: canonicalizePath(root),
     ...v.parse(PackagePolicySchema, raw),
     entries,
     presets: presetSections.presets,
     presetConfig: presetSections.presetConfig,
     warnings: [],
-    ...(autoFix.success ? { autoFix: autoFix.output } : {}),
+    ...(raw.autoFix === undefined ? {} : { autoFix: raw.autoFix }),
     ...(ignorePatterns === undefined ? {} : { ignorePatterns }),
     ...(raw.baselinePreset === undefined ? {} : { baselinePreset: raw.baselinePreset }),
     ...(raw.testRunner === undefined ? {} : { testRunner: raw.testRunner }),
@@ -126,7 +107,7 @@ const ProjectSchemaRaw = v.looseObject({
   ...PackagePolicySchema.entries,
   root: v.optional(v.string()),
   entries: v.optional(v.array(v.unknown())),
-  presets: v.optional(v.unknown()),
+  presets: v.optional(v.union([UnknownArraySchema, v.looseObject({})])),
   ignorePatterns: v.optional(v.array(v.unknown())),
   baselinePreset: v.optional(BaselinePresetSchema),
   testRunner: v.optional(TestRunnerSchema),
@@ -137,13 +118,8 @@ const ProjectSchemaRaw = v.looseObject({
   lifecycleCallbacks: v.optional(v.never()),
   actionCompatibility: v.optional(v.never()),
   presetConfig: v.optional(v.never()),
-  autoFix: v.optional(v.unknown()),
+  autoFix: v.optional(AutoFixSchema),
 });
-
-const ProjectSchema = v.pipe(
-  ProjectSchemaRaw,
-  v.transform((raw): GlobalProject | null => projectFromRaw(raw)),
-);
 
 function isMergeableObject(value: unknown): value is Record<string, unknown> {
   return isPlainObject(value) && !v.is(UnknownArraySchema, value);
@@ -173,38 +149,61 @@ const VerifySettingsSchema = v.looseObject({
   agentRunLogs: v.optional(v.unknown()),
 });
 
-const GlobalQualityGateConfigSchema = v.pipe(
-  v.looseObject({
-    projectDefaults: v.optional(v.unknown()),
-    projects: v.optional(v.array(v.unknown()), []),
-    verify: v.optional(VerifySettingsSchema),
-  }),
-  v.transform((raw): GlobalQualityGateConfig => {
-    const projects: GlobalProject[] = [];
-    const roots = new Set<string>();
-    const projectDefaults = isMergeableObject(raw.projectDefaults) ? raw.projectDefaults : {};
-    for (const item of raw.projects) {
-      if (!isMergeableObject(item)) {
-        continue;
-      }
-      const parsed = v.safeParse(ProjectSchema, mergeProjectDefaults(projectDefaults, item));
-      if (!parsed.success) {
-        continue;
-      }
-      const project = parsed.output;
-      if (project === null || roots.has(join(project.root, project.scope ?? ''))) {
-        continue;
-      }
-      roots.add(join(project.root, project.scope ?? ''));
-      projects.push(project);
+const GlobalQualityGateConfigSchema = v.looseObject({
+  projectDefaults: v.optional(v.unknown()),
+  projects: v.optional(v.array(v.unknown()), []),
+  verify: v.optional(VerifySettingsSchema),
+});
+
+type ConfigInput = v.InferOutput<typeof GlobalQualityGateConfigSchema>;
+
+function validateProject(
+  parsed: v.InferOutput<typeof ProjectSchemaRaw>,
+  path: string,
+  errors?: string[],
+): GlobalProject | undefined {
+  const { root } = parsed;
+  if (root === undefined || !isAbsolute(root)) {
+    errors?.push(path + '.root: expected an absolute path');
+    return undefined;
+  }
+  const entries = nonEmptyStringArray({ items: parsed.entries });
+  if (entries === undefined || invalidProjectRelativeEntries(entries) !== undefined) {
+    errors?.push(path + '.entries: expected a non-empty list of project-relative globs');
+    return undefined;
+  }
+  return projectFromRaw(parsed, root, entries);
+}
+
+function normalizeConfig(raw: ConfigInput, errors?: string[]): GlobalQualityGateConfig {
+  const projects: GlobalProject[] = [];
+  const roots = new Set<string>();
+  const defaults = isMergeableObject(raw.projectDefaults) ? raw.projectDefaults : {};
+  for (const [index, item] of raw.projects.entries()) {
+    const path = 'projects[' + String(index) + ']';
+    if (!isMergeableObject(item)) {
+      errors?.push(path + ': expected a mapping');
+      continue;
     }
-    const warnings = projects.flatMap((project) => project.warnings);
-    if (raw.verify === undefined) {
-      return { projects, warnings };
+    const parsed = v.safeParse(ProjectSchemaRaw, mergeProjectDefaults(defaults, item));
+    if (!parsed.success) {
+      errors?.push(...parsed.issues.map((issue) => formatConfigIssue(issue, path)));
+      continue;
     }
-    return { projects, warnings, verify: parseVerifySettings(raw.verify) };
-  }),
-);
+    const project = validateProject(parsed.output, path, errors);
+    if (!project) continue;
+    const key = join(project.root, project.scope ?? '');
+    if (roots.has(key)) {
+      errors?.push(path + ': duplicate project root or scope');
+      continue;
+    }
+    roots.add(key);
+    projects.push(project);
+  }
+  const warnings = projects.flatMap((project) => project.warnings);
+  const verify = raw.verify === undefined ? undefined : parseVerifySettings(raw.verify);
+  return raw.verify === undefined ? { projects, warnings } : { projects, warnings, verify };
+}
 
 function parseVerifySettings(raw: VerifySettingsRaw): VerifySettings | undefined {
   const lintGroups = nonEmptyStringArray({ items: raw.lintGroups });
@@ -249,14 +248,22 @@ const cliPolicy = v.looseObject({
   ),
   ignorePatterns: v.optional(v.array(v.string())),
 });
-function validatePresetNames(policy: v.InferOutput<typeof cliPolicy>, label: string): void {
+const CliConfigSchema = v.looseObject({
+  projects: v.array(cliPolicy),
+  projectDefaults: v.optional(cliPolicy),
+});
+
+function validatePresetNames(
+  policy: v.InferOutput<typeof cliPolicy>,
+  label: string,
+  errors: string[],
+): void {
   if (policy.presetConfig !== undefined)
-    throw new Error('Unsupported presetConfig in ' + label + '. Move options to presets.<name>.');
+    errors.push(label + '.presetConfig: move options to presets.<name>');
   const presets = policy.presets;
-  const names = v.is(v.array(v.string()), presets)
-    ? presets
-    : Object.keys(isMergeableObject(presets) ? presets : {});
-  for (const name of names) {
+  const isList = v.is(v.array(v.string()), presets);
+  const names = isList ? presets : Object.keys(isMergeableObject(presets) ? presets : {});
+  for (const [index, name] of names.entries()) {
     if (isResolvablePresetName(name)) continue;
     const hint =
       name === 'module-placement'
@@ -264,27 +271,70 @@ function validatePresetNames(policy: v.InferOutput<typeof cliPolicy>, label: str
         : name === 'packages'
           ? '. Use presets.layout.packages.'
           : '';
-    throw new Error('Unknown preset "' + name + '" in ' + label + hint);
+    const path = isList ? '[' + String(index) + ']' : configPathKey(name);
+    errors.push(label + '.presets' + path + ': unknown preset' + hint);
+  }
+}
+
+function configPathKey(key: string | number | undefined): string {
+  if (typeof key === 'number') return '[' + String(key) + ']';
+  return typeof key === 'string' && /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/u.test(key)
+    ? '.' + key
+    : '.<key>';
+}
+
+type ConfigIssue =
+  | v.InferIssue<typeof ProjectSchemaRaw>
+  | v.InferIssue<typeof GlobalQualityGateConfigSchema>
+  | v.InferIssue<typeof CliConfigSchema>;
+
+function formatConfigIssue(issue: ConfigIssue, prefix = ''): string {
+  const parts = (issue.path ?? []).map(({ key }) =>
+    configPathKey(typeof key === 'number' || typeof key === 'string' ? key : undefined),
+  );
+  const path = prefix + parts.join('');
+  const keyIssue = issue.path?.at(-1)?.origin === 'key';
+  let reason = 'invalid value';
+  if (issue.type === 'strict_object' && keyIssue) reason = 'unknown key';
+  else if (keyIssue && issue.input === undefined) reason = 'required key';
+  else if (issue.type === 'never') reason = 'unsupported option';
+  else if (issue.type === 'check') reason = 'invalid option';
+  else if (issue.expected) reason = 'expected ' + issue.expected;
+  return (path.replace(/^\./u, '') || 'configuration') + ': ' + reason;
+}
+
+export class ConfigValidationError extends Error {
+  constructor(issues: string[]) {
+    super(issues.join('\n'));
   }
 }
 
 export function parseCliConfig(text: string): GlobalQualityGateConfig {
-  const raw = YAML.parse(text);
-  const input = v.parse(
-    v.looseObject({ projects: v.array(cliPolicy), projectDefaults: v.optional(cliPolicy) }),
-    raw,
-  );
-  if (input.projectDefaults) validatePresetNames(input.projectDefaults, 'projectDefaults');
-  for (const project of input.projects) validatePresetNames(project, String(project.root));
-  const config = v.parse(GlobalQualityGateConfigSchema, raw);
-  if (input.projects.length !== config.projects.length)
-    throw new Error('Invalid or duplicate project. Check root, entries and project options.');
+  let raw: unknown;
+  try {
+    raw = YAML.parse(text);
+  } catch {
+    throw new ConfigValidationError(['configuration: invalid YAML']);
+  }
+  const input = v.safeParse(CliConfigSchema, raw);
+  if (!input.success)
+    throw new ConfigValidationError(input.issues.map((issue) => formatConfigIssue(issue)));
+  const settings = v.safeParse(GlobalQualityGateConfigSchema, raw);
+  if (!settings.success)
+    throw new ConfigValidationError(settings.issues.map((issue) => formatConfigIssue(issue)));
+  const errors: string[] = [];
+  if (input.output.projectDefaults)
+    validatePresetNames(input.output.projectDefaults, 'projectDefaults', errors);
+  for (const [index, project] of input.output.projects.entries())
+    validatePresetNames(project, 'projects[' + String(index) + ']', errors);
+  const config = normalizeConfig(settings.output, errors);
+  if (errors.length) throw new ConfigValidationError(errors);
   return config;
 }
 
 export function normalizeGlobalQualityGateConfig(value: object): GlobalQualityGateConfig {
   const result = v.safeParse(GlobalQualityGateConfigSchema, value);
-  return result.success ? result.output : { projects: [], warnings: [] };
+  return result.success ? normalizeConfig(result.output) : { projects: [], warnings: [] };
 }
 
 export async function readGlobalQualityGateConfig(
@@ -332,7 +382,7 @@ export interface ProjectRaw extends ProjectPolicy {
   entries?: readonly unknown[];
   presets?: unknown;
   ignorePatterns?: readonly unknown[];
-  autoFix?: unknown;
+  autoFix?: v.InferOutput<typeof AutoFixSchema>;
 }
 
 export interface GlobalProject extends ProjectPolicy {

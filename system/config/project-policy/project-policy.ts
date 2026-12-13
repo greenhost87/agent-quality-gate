@@ -55,8 +55,35 @@ const ExactPath = v.pipe(
   ),
 );
 const Globs = v.pipe(v.array(v.pipe(v.string(), v.nonEmpty())), v.minLength(1));
+const CloneLength = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
+const FallowDuplicatesSchema = v.strictObject({
+  ignore: v.optional(Globs),
+  ignoreDefaults: v.optional(v.boolean()),
+  ignoreSymlinks: v.optional(v.boolean()),
+  mode: v.optional(v.picklist(['strict', 'mild', 'weak', 'semantic'])),
+  near: v.optional(v.boolean()),
+  minTokens: v.optional(CloneLength),
+  minLines: v.optional(CloneLength),
+  minOccurrences: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(2))),
+});
+const FallowRuleSetting = v.optional(v.picklist(['error', 'off']));
 const FallowPolicySchema = v.strictObject({
   production: v.optional(v.strictObject({ ignore: Globs })),
+  duplicates: v.optional(FallowDuplicatesSchema),
+  ignoreDependencies: v.optional(
+    v.array(v.pipe(v.string(), v.regex(/^[^\s*?[\]{}]+$/u, 'Use an exact package name'))),
+  ),
+  rules: v.optional(
+    v.strictObject({
+      'duplicate-exports': FallowRuleSetting,
+      'unused-dependencies': FallowRuleSetting,
+      'unused-dev-dependencies': FallowRuleSetting,
+      'unused-optional-dependencies': FallowRuleSetting,
+      'unlisted-dependencies': FallowRuleSetting,
+      'type-only-dependencies': FallowRuleSetting,
+      'test-only-dependencies': FallowRuleSetting,
+    }),
+  ),
   ignoreExports: v.optional(
     v.array(
       v.strictObject({
@@ -74,6 +101,7 @@ const FallowPolicySchema = v.strictObject({
   workspaces: v.optional(v.strictObject({ patterns: Globs })),
 });
 export type FallowPolicy = v.InferOutput<typeof FallowPolicySchema>;
+export type FallowDuplicatesPolicy = v.InferOutput<typeof FallowDuplicatesSchema>;
 export const PackagePolicySchema = v.object({
   scope: v.optional(ExactPath),
   testDirectories: v.optional(v.array(ExactPath)),

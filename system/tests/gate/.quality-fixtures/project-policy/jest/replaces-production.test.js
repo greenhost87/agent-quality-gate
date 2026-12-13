@@ -1,1 +1,1 @@
-jest.mock('./alert.js', () => ({ alertMessage: () => 'fake' }));
+jest.mock('./greeting.js', () => ({ greeting: () => 'fake' }));

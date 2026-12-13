@@ -2,6 +2,7 @@ import * as v from 'valibot';
 
 export const PlaywrightOptionsSchema = v.object({
   e2eDirectory: v.optional(v.string(), ''),
+  configPath: v.optional(v.string()),
   externalMockOrigins: v.optional(v.array(v.string()), []),
   processRunnerImports: v.optional(v.array(v.string()), []),
 });

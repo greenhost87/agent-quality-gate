@@ -140,7 +140,7 @@ const BaselineSchema = v.pipe(
 
 export function validatePresetConfig(raw: object): string | undefined {
   const result = v.safeParse(BaselineSchema, raw);
-  if (!result.success) return v.summarize(result.issues);
+  if (!result.success) return (v.getDotPath(result.issues[0]) ?? 'option') + ' is invalid';
   return undefined;
 }
 

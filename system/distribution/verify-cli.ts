@@ -1,7 +1,11 @@
 import { logInternalFailure } from '../gate/quality-gate-run/private-errors.js';
 import type { VerifyResult } from '../gate/run/execute-verify.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { defaultGlobalConfigPath, parseCliConfig } from '../config/global-config/global-config.js';
+import {
+  ConfigValidationError,
+  defaultGlobalConfigPath,
+  parseCliConfig,
+} from '../config/global-config/global-config.js';
 import { executeQualityGateForCwd, toolOutput } from '../gate/quality-gate-run/quality-gate-run.js';
 import { formatVerifyResultDiagnostics } from '../gate/quality-gate-run/format-diagnostics.js';
 import { compareDebt } from './debt.js';
@@ -16,7 +20,7 @@ export function output(json: boolean, code: number, message: string, details: ob
   );
 }
 type Options = { cwd?: string; json?: boolean; newOnly?: boolean };
-export async function verificationConfig(cwd: string | undefined, json: boolean) {
+export async function verificationConfig(cwd: string | undefined, json: boolean, doctor = false) {
   try {
     if (cwd !== undefined && !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
       output(json, 2, 'Expected a directory for --cwd ' + cwd);
@@ -26,7 +30,14 @@ export async function verificationConfig(cwd: string | undefined, json: boolean)
     return parseCliConfig(existsSync(path) ? readFileSync(path, 'utf8') : 'projects: []');
   } catch (error) {
     await logInternalFailure(error instanceof Error ? error : String(error));
-    output(json, 2, 'Invalid AQG configuration. Ask the owner to check project settings.');
+    output(
+      json,
+      2,
+      doctor
+        ? 'Invalid AQG configuration.\n' +
+            (error instanceof ConfigValidationError ? error.message : 'Cannot read configuration.')
+        : 'Invalid AQG configuration. Ask the owner to check project settings.',
+    );
     return undefined;
   }
 }

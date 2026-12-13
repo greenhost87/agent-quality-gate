@@ -4,7 +4,8 @@ import {
   itSkipsFile,
   itRegistersTypedVisitors,
 } from 'agent-quality-gate/internal/presets/_shared/tests/rule-replay.ts';
-import { describe } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
+import { replayCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 
 import { playwrightConfigBench } from './bench.ts';
 
@@ -34,4 +35,28 @@ describe('playwright-config reports', () => {
       code: 'export default { use: { baseURL: "http://localhost:3000" }, webServer: { command: "bun run dev", url: "http://localhost:3000" } };\n',
     },
   ]);
+
+  it('checks the file selected by configPath', () => {
+    const result = replayCreateOnceRule({
+      ...playwrightConfigBench,
+      cases: [
+        {
+          name: 'selected-config',
+          filename: '/bench/web/browser-test.config.ts',
+          cwd: '/bench',
+          options: [{ configPath: 'web/browser-test.config.ts' }],
+          code: 'export default { use: {} };',
+        },
+        {
+          name: 'another-config',
+          filename: '/bench/playwright.config.ts',
+          cwd: '/bench',
+          options: [{ configPath: 'web/browser-test.config.ts' }],
+          code: 'export default { use: {} };',
+        },
+      ],
+    });
+    expect(result.cases[0]?.reports[0]?.messageId).toBe('required');
+    expect(result.cases[1]?.reports).toEqual([]);
+  });
 });

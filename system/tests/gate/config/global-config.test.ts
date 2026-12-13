@@ -75,7 +75,7 @@ describe('global config presetConfig', () => {
     const config = await readGlobalQualityGateConfig(configPath);
     expect(config.projects).toEqual([]);
     const text = await readFixture(FIXTURES_ROOT, 'missing-preset.yaml');
-    expect(() => parseCliConfig(text)).toThrow('Unsupported presetConfig in /tmp/example');
+    expect(() => parseCliConfig(text)).toThrow('projects[0].presetConfig: move options');
   });
 
   it('stores baseline options under presetConfig.baseline', () => {
@@ -250,7 +250,7 @@ it('returns no projects when projects is not an array', () => {
 
 it('rejects a relative project root in CLI configuration', () => {
   expect(() => parseCliConfig('projects: [{root: relative, entries: [src/index.ts]}]')).toThrow(
-    'Invalid or duplicate project',
+    'projects[0].root: expected an absolute path',
   );
 });
 
@@ -270,9 +270,9 @@ it('requires current layout names and points to their replacement', () => {
   }
 });
 
-it('reports the project and the unknown preset in CLI errors', () => {
+it('reports the position of an unknown preset in CLI errors', () => {
   const input = { projects: [{ root, entries: ['src/index.ts'], presets: ['unknown-example'] }] };
   expect(() => parseCliConfig(JSON.stringify(input))).toThrow(
-    'Unknown preset "unknown-example" in ' + root,
+    'projects[0].presets[0]: unknown preset',
   );
 });

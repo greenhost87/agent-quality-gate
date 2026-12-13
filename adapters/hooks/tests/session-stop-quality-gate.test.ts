@@ -2,11 +2,14 @@ import { describe, expect, it } from 'bun:test';
 
 import { agentQualityGateHome } from '#system/config/agent-quality-gate-home.js';
 import { QUALITY_GATE_FOLLOW_UP_BUDGET } from '#system/config/tuning/tuning.js';
+import type { QualityGateRun } from '#system/gate/quality-gate-run/quality-gate-run.js';
+import { failedCheckResult } from '#system/gate/run/check-result.js';
 import { useExecuteVerifyProjects } from '#system/tests/support/execute-verify-fixture.js';
 import { projectConfig, writeYamlConfig } from '#system/tests/support/config-fixtures.js';
 import {
   failedGate,
   passedGate,
+  stopInput,
   useConfiguredWorkspace,
 } from '#system/tests/support/stop-hook-test-fixtures.js';
 import {
@@ -15,6 +18,7 @@ import {
 } from '#system/tests/support/stop-hook-assertions.js';
 import { handleSessionStopQualityGate } from '../handle-session-stop-quality-gate.js';
 import type { AdapterGateOptions } from '../adapter-gate.js';
+import { handleClaudeStop, handleCodexStop } from '../session-stop-hook.js';
 
 useConfiguredWorkspace();
 const { createTypeScriptProject } = useExecuteVerifyProjects();
@@ -30,6 +34,10 @@ async function runEngine(
     shouldSkip: () => shouldSkip,
     formatContinuation: (message) => ({ message }),
   });
+}
+
+async function unavailableGate(): Promise<QualityGateRun> {
+  return Promise.resolve({ kind: 'unavailable' });
 }
 
 describe('session stop quality gate engine', () => {
@@ -66,4 +74,48 @@ describe('session stop quality gate engine', () => {
     expect(result).toEqual({});
     expect((await runEngine(outcome)).message).toContain('no-debugger');
   });
+
+  it.each(['internal failure', 'unavailable'] as const)(
+    'reports %s once without spending the violation budget',
+    async (sessionId) => {
+      const options = { runGate: sessionId === 'unavailable' ? unavailableGate : internalFailure };
+      const results = await Promise.all([
+        runEngine(sessionId, options),
+        runEngine(sessionId, options),
+      ]);
+      const message = results.find((result) => Object.hasOwn(result, 'message'))?.message;
+      expect(message).toContain('verify: unavailable');
+      expect(message).toContain('Report to the user');
+      expect(message).not.toContain('private analyzer');
+      expect(results).toContainEqual({});
+
+      for (let index = 0; index < QUALITY_GATE_FOLLOW_UP_BUDGET - 1; index++) {
+        expect((await runEngine(sessionId)).message).toContain('no-debugger');
+      }
+      expectBudgetExhaustedText((await runEngine(sessionId)).message);
+      expect(await runEngine(sessionId, options)).toEqual({});
+      expect(await runEngine(sessionId, { runGate: passedGate })).toEqual({});
+      expect((await runEngine(sessionId, options)).message).toContain('Report to the user');
+    },
+  );
+
+  it.each([
+    ['Claude Code', handleClaudeStop],
+    ['Codex', handleCodexStop],
+  ] as const)('blocks %s once to report unavailable verification', async (name, handleStop) => {
+    const input = stopInput(name);
+    const options = { runGate: unavailableGate };
+    const output = await handleStop(input, options);
+    expect(output.decision).toBe('block');
+    expect(output.reason).toContain('Report to the user');
+    expect(await handleStop({ ...input, stop_hook_active: true }, options)).toEqual({});
+  });
 });
+
+async function internalFailure(projectRoot: string): Promise<QualityGateRun> {
+  return Promise.resolve({
+    kind: 'ran',
+    projectRoot,
+    result: failedCheckResult(3, 'private analyzer error', { stderr: 'private analyzer stderr' }),
+  });
+}
