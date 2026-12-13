@@ -1,10 +1,7 @@
+import { contextWithoutAst } from 'agent-quality-gate/internal/presets/_shared/tests/rule-replay.ts';
 import { expect, test } from 'bun:test';
 
-import {
-  createBenchRuleContext,
-  replayCreateOnceRule,
-  requireCreateOnceRule,
-} from 'agent-quality-gate/testing/oxlint';
+import { replayCreateOnceRule, requireCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 
 import { environmentBoundaries } from '../oxlint/environment-boundaries.ts';
 import { noTrivialValibotSchemaAlias } from '../oxlint/no-trivial-valibot-schema-alias.ts';
@@ -69,12 +66,8 @@ for (const { rule, ruleId, sources } of [
   },
 ]) {
   test(ruleId + ' skips unrelated sources before reading the AST', () => {
-    const context = createBenchRuleContext(ruleId);
-    Object.defineProperty(context.sourceCode, 'ast', {
-      get() {
-        throw new Error('Unexpected AST access');
-      },
-    });
+    const context = contextWithoutAst(ruleId);
+
     const visitors = requireCreateOnceRule(rule)(context);
     expect(visitors.Program).toBeUndefined();
     for (const source of sources) {

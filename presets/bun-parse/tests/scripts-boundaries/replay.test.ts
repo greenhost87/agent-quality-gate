@@ -1,6 +1,9 @@
+import {
+  itReports,
+  itScansFile,
+} from 'agent-quality-gate/internal/presets/_shared/tests/rule-replay.ts';
 import { describe, expect, it } from 'bun:test';
 
-import { replayCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 import { createBenchRuleContext } from 'agent-quality-gate/testing/oxlint';
 import { requireCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 import { HOT } from 'agent-quality-gate/testing/oxlint';
@@ -8,13 +11,9 @@ import { HOT } from 'agent-quality-gate/testing/oxlint';
 import { scriptsBoundariesBench } from './bench.ts';
 
 describe('scripts-boundaries before skip', () => {
-  it('does not skip app files; visitors scan imports', () => {
-    const createOnce = requireCreateOnceRule(scriptsBoundariesBench.rule);
-    const context = createBenchRuleContext(scriptsBoundariesBench.ruleId);
-    context.state.filename = '/bench/app/load.ts';
-    context.state.cwd = '/bench';
-    const visitors = createOnce(context);
-    expect(visitors.before?.()).toBeUndefined();
+  itScansFile('does not skip app files; visitors scan imports', scriptsBoundariesBench, {
+    filename: '/bench/app/load.ts',
+    cwd: '/bench',
   });
 
   it('skips files under scripts/', () => {
@@ -29,14 +28,5 @@ describe('scripts-boundaries before skip', () => {
 });
 
 describe('scripts-boundaries reports', () => {
-  it('reports once per hot scripts import', () => {
-    const result = replayCreateOnceRule({
-      ruleId: scriptsBoundariesBench.ruleId,
-      rule: scriptsBoundariesBench.rule,
-      cases: scriptsBoundariesBench.cases,
-    });
-    const reports = result.cases[0]?.reports ?? [];
-    expect(reports.length).toBe(HOT);
-    expect(reports.every((report) => report.messageId === 'scriptsImport')).toBe(true);
-  });
+  itReports('reports once per hot scripts import', scriptsBoundariesBench, 'scriptsImport', HOT);
 });

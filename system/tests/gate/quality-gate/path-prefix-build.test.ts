@@ -1,3 +1,6 @@
+import * as v from 'valibot';
+import { createRequire } from 'node:module';
+import { build as bunBuild } from 'bun';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'bun:test';
@@ -7,13 +10,20 @@ import {
   VERIFY_FAILURE_LOG_RELATIVE_PATH,
   VERIFY_FAILURE_MAX_LINES,
 } from '#system/gate/quality-gate-run/present-verify-failure.ts';
-import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.ts';
+import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.integration.ts';
 
+type Presenter = { presentStructuredDiagnostics: typeof presentStructuredDiagnostics };
+function isPresenter(value: object): value is Presenter {
+  return (
+    'presentStructuredDiagnostics' in value &&
+    typeof value.presentStructuredDiagnostics === 'function'
+  );
+}
 const { makeTempDirectory } = useTrackedTempDirectories();
 
 test('the path prefix build shortens direct responses and keeps full paths in the log', async () => {
   const root = await makeTempDirectory('aqg-path-prefix-build-');
-  const build = await Bun.build({
+  const build = await bunBuild({
     entrypoints: [
       join(import.meta.dir, '../../../gate/quality-gate-run/present-verify-failure.ts'),
     ],
@@ -23,8 +33,8 @@ test('the path prefix build shortens direct responses and keeps full paths in th
   });
   const bundle = build.outputs[0];
   if (!bundle) expect.unreachable('missing presentation bundle');
-  const compiled: typeof import('#system/gate/quality-gate-run/present-verify-failure.ts') =
-    await import(bundle.path);
+  const compiled = v.parse(v.looseObject({}), createRequire(import.meta.url)(bundle.path));
+  if (!isPresenter(compiled)) expect.unreachable('missing bundled presenter');
   const prefix = 'app/components/features/very-long-feature-directory';
   const diagnostics = Array.from({ length: 12 }, (_, index) => ({
     source: 'test',

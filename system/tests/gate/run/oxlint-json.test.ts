@@ -20,10 +20,13 @@ describe('oxlint JSON adapter', () => {
     expect(outside?.message).toContain('ignorePatterns');
   });
   it('maps plugin(code) to config rule ids', () => {
-    expect(oxlintCodeToConfigRuleId('eslint(no-debugger)')).toBe('no-debugger');
-    expect(oxlintCodeToConfigRuleId('aqg(no-class)')).toBe('aqg/no-class');
-    expect(oxlintCodeToConfigRuleId('database(dao-boundaries)')).toBe('database/dao-boundaries');
-    expect(oxlintCodeToConfigRuleId('typescript(TS2322)')).toBe('typescript/TS2322');
+    for (const [code, rule] of [
+      ['eslint(no-debugger)', 'no-debugger'],
+      ['aqg(no-class)', 'aqg/no-class'],
+      ['database(dao-boundaries)', 'database/dao-boundaries'],
+      ['typescript(TS2322)', 'typescript/TS2322'],
+    ] as const)
+      expect(oxlintCodeToConfigRuleId(code)).toBe(rule);
   });
 
   it('distinguishes a native Next.js rule from a JS rule with the same diagnostic code', () => {

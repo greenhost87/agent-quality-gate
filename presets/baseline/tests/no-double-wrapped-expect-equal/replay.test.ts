@@ -1,35 +1,30 @@
+import {
+  itReports,
+  itReplays,
+  itRegistersTypedVisitors,
+} from 'agent-quality-gate/internal/presets/_shared/tests/rule-replay.ts';
 import { describe, expect, it } from 'bun:test';
 
 import { replayCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
-import { HOT } from 'agent-quality-gate/internal/presets/baseline/tests/support/hot-code.ts';
-import { itRegistersTypedVisitors } from 'agent-quality-gate/internal/presets/baseline/tests/support/expect-typed-visitors.ts';
+import { HOT } from 'agent-quality-gate/testing/oxlint';
 import { readRuleFixture } from 'agent-quality-gate/internal/presets/baseline/tests/support/read-rule-fixture.ts';
 
 import { noDoubleWrappedExpectEqualBench } from './bench.ts';
 describe('no-double-wrapped-expect-equal visitors', () => {
-  itRegistersTypedVisitors(
-    noDoubleWrappedExpectEqualBench.rule,
-    noDoubleWrappedExpectEqualBench.ruleId,
-    ['CallExpression'],
-  );
+  itRegistersTypedVisitors(noDoubleWrappedExpectEqualBench, ['CallExpression']);
 });
 
 describe('no-double-wrapped-expect-equal reports', () => {
-  it('reports once per double-wrapped toEqual on hot-double-wraps', () => {
-    const result = replayCreateOnceRule({
-      ruleId: noDoubleWrappedExpectEqualBench.ruleId,
-      rule: noDoubleWrappedExpectEqualBench.rule,
-      cases: noDoubleWrappedExpectEqualBench.cases,
-    });
-    const reports = result.cases[0]?.reports ?? [];
-    expect(reports.length).toBe(HOT);
-    expect(reports.every((report) => report.messageId === 'doubleWrapped')).toBe(true);
-  });
+  itReports(
+    'reports once per double-wrapped toEqual on hot-double-wraps',
+    noDoubleWrappedExpectEqualBench,
+    'doubleWrapped',
+    HOT,
+  );
 
   it('rejects the same helper on both sides and the same member call', () => {
     const result = replayCreateOnceRule({
-      ruleId: noDoubleWrappedExpectEqualBench.ruleId,
-      rule: noDoubleWrappedExpectEqualBench.rule,
+      ...noDoubleWrappedExpectEqualBench,
       cases: [
         {
           name: 'double-wrap',
@@ -49,18 +44,11 @@ describe('no-double-wrapped-expect-equal reports', () => {
     expect(reports.every((report) => report.messageId === 'doubleWrapped')).toBe(true);
   });
 
-  it('allows one-sided normalization', () => {
-    const result = replayCreateOnceRule({
-      ruleId: noDoubleWrappedExpectEqualBench.ruleId,
-      rule: noDoubleWrappedExpectEqualBench.rule,
-      cases: [
-        {
-          name: 'one-sided',
-          filename: '/bench/one-sided.test.ts',
-          code: readRuleFixture(import.meta.dir, 'one-sided.txt'),
-        },
-      ],
-    });
-    expect(result.cases[0]?.reports).toEqual([]);
-  });
+  itReplays('allows one-sided normalization', noDoubleWrappedExpectEqualBench, [
+    {
+      name: 'one-sided',
+      filename: '/bench/one-sided.test.ts',
+      code: readRuleFixture(import.meta.dir, 'one-sided.txt'),
+    },
+  ]);
 });

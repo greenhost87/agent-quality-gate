@@ -15,7 +15,7 @@ test('checks the examples against the minimum Playwright version declared by the
   expect(manifest.requires).toEqual(['playwright']);
 });
 
-test('stages target-visible guidance while managing only the support helper', async () => {
+test('stages target-visible guidance while managing only the support helper', () => {
   expect(manifest.files).toEqual([
     {
       destination: 'tests/support/aqg-scenario.helpers.ts',

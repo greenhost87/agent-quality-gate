@@ -20,11 +20,10 @@ test('no-trivial-valibot-schema-alias reports each exported string, array and op
     'schema.ts',
     rule,
   );
-  expect(result).toEqual(
-    ['NameSchema', 'StringArraySchema', 'OptionalNameSchema'].map((name) =>
-      expect.stringContaining(`${messageFragment} "${name}"`),
-    ),
-  );
+  const names = ['NameSchema', 'StringArraySchema', 'OptionalNameSchema'];
+  expect(result).toHaveLength(names.length);
+  for (const [index, name] of names.entries())
+    expect(result[index]).toContain(messageFragment + ' "' + name + '"');
 });
 
 test('no-trivial-valibot-schema-alias allows non-exported local aliases', async () => {

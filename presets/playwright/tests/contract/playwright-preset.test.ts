@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'bun:test';
 import { resolvePresetContract } from 'agent-quality-gate/shared/verify';
-import { preflight } from '../../check.ts';
+import { preflight } from 'agent-quality-gate/internal/presets/playwright/check.ts';
 
 const fixtures = join(import.meta.dir, '../../.quality-fixtures/preflight');
 

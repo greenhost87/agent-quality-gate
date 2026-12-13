@@ -15,6 +15,8 @@ The Oxlint plugin id stays `aqg` (rule names `aqg/…`) so diagnostics stay stab
 
 Requires: none. Managed files: none. Dependencies: none.
 
+During `verify`, baseline compares test blocks across files and within each file. Fallow ignores string and number values and keeps identifier names. A match produces a `code-duplication` error. Consider `test.each` when cases differ only in their inputs and expected results. Each case must still check its own behavior.
+
 `aqg/no-json-parse-json-stringify` rejects `JSON.parse(JSON.stringify(...))`, including computed-member forms such as `JSON["parse"](...)`. Use `structuredClone(value)` instead. Split locals remain an intentional non-detection.
 
 Core Oxlint `no-useless-catch` stays enabled in the packaged assets config for every project, including isolated preset-package verify.

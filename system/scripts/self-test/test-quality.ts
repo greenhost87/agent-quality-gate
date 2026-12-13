@@ -11,10 +11,7 @@ async function profilePackages() {
   const profiles = new Map([['repository', await profileTests([...ROOT_TEST_PATHS], 'bun')]]);
   for (const name of packages) {
     // Match the database unit command without starting the Testcontainers suite.
-    const paths =
-      name === 'database'
-        ? ['tests/system', 'tests/verify-committed-migrations.test.ts']
-        : ['tests'];
+    const paths = name === 'database' ? ['tests/system'] : ['tests'];
     profiles.set(name, await profileTests(paths, 'bun', join(process.cwd(), 'presets', name)));
   }
   return profiles;

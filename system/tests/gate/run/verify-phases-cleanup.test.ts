@@ -1,3 +1,4 @@
+import { rejects } from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'bun:test';
 import {
@@ -35,18 +36,19 @@ describe('verify tool failures', () => {
   it('removes both temporary fix configs when the second fixer throws', async () => {
     const cwd = await sharedCleanProject();
     const configs: string[] = [];
-    await expect(
+    await rejects(
       executeVerify(
         { ...fixtureVerifyRequest(cwd), autoFix: { oxlint: true, fallow: true } },
         async (options) => {
           const path = configArgOf(options);
           if (!path || !existsSync(path)) throw new Error('Missing fix config');
           configs.push(path);
-          if (options.name === 'fallow') throw new Error('fallow fix failed');
+          if (options.name === 'fallow') return Promise.reject(new Error('fallow fix failed'));
           return emptyToolResult(options.args, options.name);
         },
       ),
-    ).rejects.toThrow('fallow fix failed');
+      /fallow fix failed/,
+    );
     expect(configs.map((path) => existsSync(path))).toEqual([false, false]);
   });
 });

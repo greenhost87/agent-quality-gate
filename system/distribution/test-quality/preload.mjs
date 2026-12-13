@@ -8,6 +8,7 @@ import net from 'node:net';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { basename } from 'node:path';
 
+const bunRuntime = Object.hasOwn(globalThis, 'Bun');
 const log = new URL('./samples', import.meta.url);
 const write = fs.writeSync;
 const descriptor = fs.openSync(log, 'a');
@@ -91,7 +92,7 @@ function wrap(api, methods, metric) {
   wrap(globalThis, ['fetch'], 'network');
   for (const api of [http, https]) wrap(api, ['request', 'get'], 'network');
   wrap(net, ['connect', 'createConnection'], 'network');
-  if (globalThis.Bun) {
+  if (bunRuntime) {
     wrap(globalThis.Bun, ['spawn', 'spawnSync'], 'processes');
     wrap(globalThis.Bun, ['write'], 'writes');
     wrap(globalThis.Bun, ['connect'], 'network');
@@ -102,7 +103,7 @@ function wrap(api, methods, metric) {
 
 // Bun does not sync named ESM imports when the default builtin export changes.
 // Publish the instrumented builtin exports. Each proxy still calls the original API.
-if (globalThis.Bun) {
+if (bunRuntime) {
   const { mock } = createRequire(import.meta.url)('bun:test');
   const modules = { fs, 'fs/promises': promises, child_process: childProcess, http, https, net };
   for (const [name, api] of Object.entries(modules)) {

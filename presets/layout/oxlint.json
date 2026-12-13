@@ -2,7 +2,7 @@
   "categories": {
     "correctness": "off"
   },
-  "ignorePatterns": ["node_modules/**", ".*/**", "tests/**"],
+  "ignorePatterns": ["node_modules/**", ".*/**"],
   "jsPlugins": [
     {
       "name": "aqg",

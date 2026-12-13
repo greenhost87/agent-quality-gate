@@ -1,20 +1,20 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
+import {
+  makeTrackedTempDirectory,
+  removeTrackedTempDirectories,
+} from './tracked-temp-directories.integration.ts';
 import { afterAll, beforeAll, beforeEach } from 'bun:test';
 
 import { getOptionalEnv, setEnv } from '#system/gate/read-env/read-env.js';
 
 export function useIsolatedAgentQualityGateHome(): void {
+  const homes: string[] = [];
   let home = '';
   let previousHome: string | undefined;
 
   beforeAll(async () => {
-    home = await mkdtemp(join(tmpdir(), 'aqg-home-'));
+    home = await makeTrackedTempDirectory(homes, 'aqg-home-');
     previousHome = getOptionalEnv('AGENT_QUALITY_GATE_HOME');
     setEnv('AGENT_QUALITY_GATE_HOME', home);
-    await mkdir(home, { recursive: true });
   });
 
   beforeEach(() => {
@@ -24,8 +24,6 @@ export function useIsolatedAgentQualityGateHome(): void {
 
   afterAll(async () => {
     setEnv('AGENT_QUALITY_GATE_HOME', previousHome);
-    if (home.length > 0) {
-      await rm(home, { recursive: true, force: true });
-    }
+    await removeTrackedTempDirectories(homes);
   });
 }

@@ -1,15 +1,13 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { parseGenerateProjectSkillArgs } from '#system/scripts/generate-project-skill/cli.ts';
 import { generateProjectSkill } from '#system/scripts/generate-project-skill/project-skill.ts';
 import { collectOxlintRules } from '#system/scripts/generate-project-skill/render-project-skill.ts';
 import { readTextFile, writeTextFile } from '#system/process/files/files.ts';
-import { useTrackedTempDirectories } from '../support/tracked-temp-directories.ts';
+import { useTrackedTempDirectories } from '../support/tracked-temp-directories.integration.ts';
 
-const { tempDirectories: temporaryDirectories } = useTrackedTempDirectories();
+const { makeTempDirectory } = useTrackedTempDirectories();
 
 test('parses project skill generator arguments', () => {
   expect(parseGenerateProjectSkillArgs(['/project'])).toEqual({
@@ -37,8 +35,7 @@ test('collects base and override Oxlint rules with their scopes', () => {
 });
 
 test('generates the skill in the configured target project', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'aqg-project-skill-'));
-  temporaryDirectories.push(root);
+  const root = await makeTempDirectory('aqg-project-skill-');
   const configPath = join(root, 'config.yaml');
   await Promise.all([
     writeTextFile(join(root, 'entry.ts'), 'export const value = 1;\n'),

@@ -53,7 +53,7 @@ import { runRequestedAutoFixes } from './run-requested-auto-fixes.js';
 import { throwInternalVerifyFailure } from '../quality-gate-run/quality-gate-internal-error.js';
 import { settleStage } from './settle-stage.js';
 import { selectSettledParallelVerifyOutcome } from './select-settled-parallel-verify.js';
-import { checkTestProductionCopies } from './test-production-copies.js';
+import { checkTestClones } from './test-production-copies.js';
 import { prepareVerifySourceScope, scopeSourceFindings, type SourceScope } from './source-scope.js';
 
 import {
@@ -371,23 +371,19 @@ async function runExecuteVerifyBody(
         hygieneCheckHalf,
         scoped(checkResultFromFallowDupesToolRun(secondTimed.result, request.testDirectories)),
       );
-      // Former third launch, now an in-process filter on the shared second
-      // run: no spawn, same dupes scope as before. Gated on the check-half
-      // (not the dupes-half): prod↔test copies are this filter's
-      // jurisdiction even when the wide dupes section also flags them as
-      // code-duplication.
-      return {
-        result: mergeCheckResults(
-          withDupes,
-          scoped(
-            await checkTestProductionCopies(
-              projectRoot,
-              secondTimed.result,
-              request.testDirectories,
-            ),
-          ),
+      const tests = await timedCheck(async () =>
+        checkTestClones(
+          projectRoot,
+          secondTimed.result,
+          request.testDirectories,
+          preflight.contract.names.includes('baseline')
+            ? { run, ignorePatterns, duplicateIgnores: request.fallowDuplicateIgnores }
+            : undefined,
         ),
-        ms: combinedMs + secondTimed.ms,
+      );
+      return {
+        result: mergeCheckResults(withDupes, scoped(tests.result)),
+        ms: combinedMs + secondTimed.ms + tests.ms,
       };
     })(),
   );

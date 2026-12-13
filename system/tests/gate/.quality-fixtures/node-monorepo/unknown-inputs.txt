@@ -1,0 +1,11 @@
+import * as v from 'valibot';
+export function read(input: unknown) {return v.parse(v.string(),input);}
+export function guard(input: unknown): input is string {return typeof input==='string';}
+export function leak(input: unknown) {return input;}
+export type Good=string|null;
+export type Bad=string|undefined;
+let parser = v.parse;
+parser = () => { throw new Error(); };
+export function bypass(input: unknown) {return parser(v.string(),input);}
+const readValue = v.parse;
+export function alias(input: unknown) {return readValue(v.string(),input);}

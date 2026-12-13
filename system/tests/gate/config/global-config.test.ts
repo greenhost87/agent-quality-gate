@@ -52,18 +52,16 @@ describe('global config presetConfig', () => {
     });
   });
 
-  it('stores nested presetConfig bags without validating preset schemas', async () => {
-    await expectPresetConfigFromFixture('valid-module-placement.yaml', {
-      layout: {
-        placement: {
-          directories: ['system/agents'],
-          rootExceptions: {
-            'system/agents': ['agents.types.ts'],
-          },
-        },
-      },
+  for (const [fixture, rootExceptions] of [
+    ['valid-module-placement.yaml', { 'system/agents': ['agents.types.ts'] }],
+    ['invalid-root-exception.yaml', { 'system/database': ['connection.ts'] }],
+  ] as const) {
+    it('stores placement without validating the preset schema in ' + fixture, async () => {
+      await expectPresetConfigFromFixture(fixture, {
+        layout: { placement: { directories: ['system/agents'], rootExceptions } },
+      });
     });
-  });
+  }
 
   it('allows a preset without a presetConfig section', () => {
     expect(projectConfiguration({ presets: ['config'] }).projects[0]).toMatchObject({
@@ -78,19 +76,6 @@ describe('global config presetConfig', () => {
     expect(config.projects).toEqual([]);
     const text = await readFixture(FIXTURES_ROOT, 'missing-preset.yaml');
     expect(() => parseCliConfig(text)).toThrow('Unsupported presetConfig in /tmp/example');
-  });
-
-  it('stores invalid-looking presetConfig sections as raw objects', async () => {
-    await expectPresetConfigFromFixture('invalid-root-exception.yaml', {
-      layout: {
-        placement: {
-          directories: ['system/agents'],
-          rootExceptions: {
-            'system/database': ['connection.ts'],
-          },
-        },
-      },
-    });
   });
 
   it('stores baseline options under presetConfig.baseline', () => {
@@ -151,20 +136,13 @@ describe('global config package presets', () => {
     expect(config.projects[0]?.presets).toEqual(['demo-optional', 'config']);
   });
 
-  it('drops unknown preset names instead of rejecting the project', () => {
-    const config = projectConfiguration({
-      presets: ['not-a-real-optional-preset', 'config'],
-    });
-    expect(config.projects[0]?.presets).toEqual(['config']);
-  });
-
-  it('drops absolute preset paths', () => {
-    const packagesPreset = join(FIXTURES_ROOT, 'packages');
-    const config = projectConfiguration({
-      presets: [packagesPreset, 'config'],
-    });
-    expect(config.projects[0]?.presets).toEqual(['config']);
-  });
+  it.each(['not-a-real-optional-preset', join(FIXTURES_ROOT, 'packages')])(
+    'drops unsupported preset %s and keeps known presets',
+    (preset) => {
+      const config = projectConfiguration({ presets: [preset, 'config'] });
+      expect(config.projects[0]?.presets).toEqual(['config']);
+    },
+  );
 
   it('ignores obsolete top-level packages config', () => {
     const config = normalizeGlobalQualityGateConfig({

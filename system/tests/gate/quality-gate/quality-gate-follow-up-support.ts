@@ -1,6 +1,10 @@
 import { join } from 'node:path';
 import { readFixture } from '#system/tests/support/fixture-files.ts';
-import type { Diagnostic } from '#system/gate/run/check-result.ts';
+import type {
+  Diagnostic,
+  DiagnosticLocation,
+  DiagnosticSeverity,
+} from '#system/gate/run/check-result.ts';
 
 export const FIXTURES_ROOT = join(
   import.meta.dir,
@@ -77,50 +81,27 @@ export function diagnosticsFromHintFixture(name: string, text: string): Diagnost
   return [{ source: 'test', severity: 'error', message: text.trim() }];
 }
 
+function boundary(
+  location: DiagnosticLocation,
+  severity: DiagnosticSeverity = 'error',
+): Diagnostic {
+  return {
+    source: 'oxlint',
+    ruleId: 'packages/package-boundaries',
+    severity,
+    message: PACKAGE_BOUNDARY_MESSAGE,
+    location,
+  };
+}
+
 export function packageBoundaryDiagnostics(): Diagnostic[] {
   return [
-    {
-      source: 'oxlint',
-      ruleId: 'packages/package-boundaries',
-      severity: 'error',
-      message: PACKAGE_BOUNDARY_MESSAGE,
-      location: { path: 'app/tests/media/upload-from-app.test.ts', line: 13, column: 70 },
-    },
-    {
-      source: 'oxlint',
-      ruleId: 'packages/package-boundaries',
-      severity: 'error',
-      message: PACKAGE_BOUNDARY_MESSAGE,
-      location: { path: 'app/tests/app/api/telegram/admin-login.test.ts', line: 15, column: 70 },
-    },
-    {
-      source: 'oxlint',
-      ruleId: 'packages/package-boundaries',
-      severity: 'error',
-      message: PACKAGE_BOUNDARY_MESSAGE,
-      location: { path: 'app/tests/fabrics/fabric-list-queries.test.ts', line: 4, column: 70 },
-    },
-    {
-      source: 'oxlint',
-      ruleId: 'packages/package-boundaries',
-      severity: 'error',
-      message: PACKAGE_BOUNDARY_MESSAGE,
-      location: { path: 'app/tests/fabrics/fabric-list-queries.test.ts', line: 11, column: 8 },
-    },
-    {
-      source: 'oxlint',
-      ruleId: 'packages/package-boundaries',
-      severity: 'error',
-      message: PACKAGE_BOUNDARY_MESSAGE,
-      location: { path: 'app/tests/fabrics/fabric-list-queries.test.ts', line: 13, column: 35 },
-    },
-    {
-      source: 'oxlint',
-      ruleId: 'packages/package-boundaries',
-      severity: 'warning',
-      message: PACKAGE_BOUNDARY_MESSAGE,
-      location: { path: 'app/one.ts', line: 1, column: 2 },
-    },
+    boundary({ path: 'app/tests/media/upload-from-app.test.ts', line: 13, column: 70 }),
+    boundary({ path: 'app/tests/app/api/telegram/admin-login.test.ts', line: 15, column: 70 }),
+    boundary({ path: 'app/tests/fabrics/fabric-list-queries.test.ts', line: 4, column: 70 }),
+    boundary({ path: 'app/tests/fabrics/fabric-list-queries.test.ts', line: 11, column: 8 }),
+    boundary({ path: 'app/tests/fabrics/fabric-list-queries.test.ts', line: 13, column: 35 }),
+    boundary({ path: 'app/one.ts', line: 1, column: 2 }, 'warning'),
     {
       source: 'oxlint',
       ruleId: 'packages/other-rule',

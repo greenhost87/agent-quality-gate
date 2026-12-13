@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'bun:test';
-import { pathToFileURL } from 'node:url';
+import plugin from 'agent-quality-gate/internal/presets/layout/oxlint/module-placement.ts';
+import { createBenchRuleContext, requireCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
 import { join } from 'node:path';
 
 import { createOptionsRefCache } from 'agent-quality-gate/shared/oxlint';
 
 const PROJECT_ROOT = '/workspace/project';
 
-type PlacementOptions = ReadonlyArray<{
+type PlacementOptions = Array<{
   directories: string[];
   rootExceptions: Record<string, string[]>;
   forbidConcernPrefix: string[];
@@ -14,12 +15,8 @@ type PlacementOptions = ReadonlyArray<{
 }>;
 
 describe('module-placement options ref cache integration', () => {
-  it('accepts stable and changing options refs without throwing or leaking skip state', async () => {
-    const mod = await import(
-      pathToFileURL(join(import.meta.dir, '../../oxlint/module-placement.ts')).href
-    );
-    const rule = mod.default.rules['module-placement'];
-
+  it('accepts stable and changing options refs without throwing or leaking skip state', () => {
+    const rule = plugin.rules['module-placement'];
     const optionsA: PlacementOptions = [
       {
         directories: ['app/app'],
@@ -37,25 +34,21 @@ describe('module-placement options ref cache integration', () => {
       },
     ];
 
-    const ctx = {
-      id: 'module-placement/module-placement',
-      options: optionsA as unknown[],
-      filename: join(PROJECT_ROOT, 'app/app/x.ts'),
-      cwd: PROJECT_ROOT,
-      sourceCode: { ast: { type: 'Program', body: [], range: [0, 0] } },
-      report() {},
-    };
-    const visitors = rule.createOnce(ctx);
-
+    const context = createBenchRuleContext('module-placement/module-placement');
+    const ctx = context.state;
+    ctx.filename = join(PROJECT_ROOT, 'app/app/x.ts');
+    ctx.cwd = PROJECT_ROOT;
+    ctx.options = optionsA;
+    const visitors = requireCreateOnceRule(rule)(context);
     for (let i = 0; i < 20; i++) {
-      ctx.options = optionsA as unknown[];
+      ctx.options = optionsA;
       expect(visitors.before?.()).toBeUndefined();
     }
     for (let i = 0; i < 5; i++) {
-      ctx.options = optionsB as unknown[];
+      ctx.options = optionsB;
       expect(visitors.before?.()).toBeUndefined();
     }
-    ctx.options = optionsA as unknown[];
+    ctx.options = optionsA;
     expect(visitors.before?.()).toBeUndefined();
 
     ctx.options = [{ directories: [] }];

@@ -1,63 +1,33 @@
+import { loadConnection } from 'agent-quality-gate/internal/presets/database/tests/support/connection-module.ts';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createEnv, getOptionalEnv, setEnv } from '@/system/config/environment';
 
-const { closeDatabase, getDatabaseGeneration, sql } = await import('@/system/database/connection');
+const { closeDatabase, getDatabaseGeneration, sql } = loadConnection(
+  '@/system/database/connection',
+);
 
 const unusedDatabaseUrl = 'postgres://127.0.0.1:1/unused';
 const controlledKeys = ['DATABASE_URL', 'DATABASE_POOL_SIZE', 'NODE_ENV'] as const;
-const originalEnv = createEnv({});
-const originalValues = new Map(controlledKeys.map((key) => [key, originalEnv[key]]));
-
-function restoreEnv(): void {
-  for (const key of controlledKeys) {
-    const originalValue = originalValues.get(key);
-    setEnv(key, originalValue);
-  }
-}
+const saved = createEnv({});
 
 afterEach(async () => {
   await closeDatabase();
-  restoreEnv();
+  for (const key of controlledKeys) setEnv(key, saved[key]);
 });
 
 describe('database connection pool', () => {
-  test('uses one connection when NODE_ENV is test', () => {
+  test.each([
+    { env: 'test', pool: undefined, max: 1 },
+    { env: 'production', pool: undefined, max: 5 },
+    { env: undefined, pool: undefined, max: 5 },
+    { env: 'test', pool: '5', max: 5 },
+    { env: 'production', pool: '25', max: 25 },
+  ])('NODE_ENV=$env and DATABASE_POOL_SIZE=$pool give $max connections', ({ env, pool, max }) => {
     setEnv('DATABASE_URL', unusedDatabaseUrl);
-    setEnv('NODE_ENV', 'test');
-
-    expect(sql.options.max).toBe(1);
-  });
-
-  test('uses five connections outside test', () => {
-    setEnv('DATABASE_URL', unusedDatabaseUrl);
-    setEnv('NODE_ENV', 'production');
-
-    expect(sql.options.max).toBe(5);
-  });
-
-  test('uses five connections when NODE_ENV is unset', () => {
-    setEnv('DATABASE_URL', unusedDatabaseUrl);
-    setEnv('DATABASE_POOL_SIZE', undefined);
-    setEnv('NODE_ENV', undefined);
-
-    expect(getOptionalEnv('NODE_ENV')).toBeUndefined();
-    expect(sql.options.max).toBe(5);
-  });
-
-  test('uses DATABASE_POOL_SIZE when set in test', () => {
-    setEnv('DATABASE_URL', unusedDatabaseUrl);
-    setEnv('DATABASE_POOL_SIZE', '5');
-    setEnv('NODE_ENV', 'test');
-
-    expect(sql.options.max).toBe(5);
-  });
-
-  test('uses DATABASE_POOL_SIZE when set outside test', () => {
-    setEnv('DATABASE_URL', unusedDatabaseUrl);
-    setEnv('DATABASE_POOL_SIZE', '25');
-    setEnv('NODE_ENV', 'production');
-
-    expect(sql.options.max).toBe(25);
+    setEnv('NODE_ENV', env);
+    setEnv('DATABASE_POOL_SIZE', pool);
+    expect(getOptionalEnv('NODE_ENV')).toBe(env);
+    expect(sql.options.max).toBe(max);
   });
 
   test('rejects invalid DATABASE_POOL_SIZE', () => {

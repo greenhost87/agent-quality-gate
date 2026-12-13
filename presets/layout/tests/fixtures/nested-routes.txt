@@ -1,0 +1,2 @@
+route('workflows', './app/workflow/list/list.tsx'),
+    route('workflows/:id', './app/workflow/edit/edit.tsx'),

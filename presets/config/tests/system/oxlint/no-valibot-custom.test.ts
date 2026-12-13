@@ -8,7 +8,7 @@ const customMessage =
 const importMessage =
   'Do not import custom from valibot. Prefer structural schemas (object, union, lazy, pipe + check).';
 
-function violations(fixture: string) {
+async function violations(fixture: string) {
   return runRule(`no-valibot-custom/invalid/${fixture}`, 'schema.ts', rule);
 }
 

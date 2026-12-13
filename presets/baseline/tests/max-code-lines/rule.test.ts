@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { lintBaselineFixtures } from '../support/run-oxlint.ts';
+import { lintBaselineFixtures } from '../support/run-oxlint.integration.ts';
 
 const cases = [
   { entry: 'empty.ts', count: 0 },

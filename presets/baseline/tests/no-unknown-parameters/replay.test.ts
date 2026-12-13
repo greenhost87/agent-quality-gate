@@ -1,12 +1,16 @@
+import {
+  itReports,
+  itReplays,
+  itRegistersTypedVisitors,
+} from 'agent-quality-gate/internal/presets/_shared/tests/rule-replay.ts';
 import { describe, expect, it } from 'bun:test';
 
 import { replayCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
-import { HOT } from 'agent-quality-gate/internal/presets/baseline/tests/support/hot-code.ts';
-import { itRegistersTypedVisitors } from 'agent-quality-gate/internal/presets/baseline/tests/support/expect-typed-visitors.ts';
+import { HOT } from 'agent-quality-gate/testing/oxlint';
 
 import { noUnknownParametersBench } from './bench.ts';
 describe('no-unknown-parameters visitors', () => {
-  itRegistersTypedVisitors(noUnknownParametersBench.rule, noUnknownParametersBench.ruleId, [
+  itRegistersTypedVisitors(noUnknownParametersBench, [
     'FunctionDeclaration',
     'FunctionExpression',
     'ArrowFunctionExpression',
@@ -14,36 +18,24 @@ describe('no-unknown-parameters visitors', () => {
 });
 
 describe('no-unknown-parameters reports', () => {
-  it('reports once per unknown parameter on hot-unknown', () => {
-    const result = replayCreateOnceRule({
-      ruleId: noUnknownParametersBench.ruleId,
-      rule: noUnknownParametersBench.rule,
-      cases: noUnknownParametersBench.cases,
-    });
-    const reports = result.cases[0]?.reports ?? [];
-    expect(reports.length).toBe(HOT);
-    expect(reports.every((report) => report.messageId === 'unknown')).toBe(true);
-  });
+  itReports(
+    'reports once per unknown parameter on hot-unknown',
+    noUnknownParametersBench,
+    'unknown',
+    HOT,
+  );
 
-  it('allows unknown in type-predicate parameters', () => {
-    const result = replayCreateOnceRule({
-      ruleId: noUnknownParametersBench.ruleId,
-      rule: noUnknownParametersBench.rule,
-      cases: [
-        {
-          name: 'predicate',
-          filename: '/bench/predicate.ts',
-          code: 'export function isString(value: unknown): value is string { return typeof value === "string"; }\n',
-        },
-      ],
-    });
-    expect(result.cases[0]?.reports).toEqual([]);
-  });
+  itReplays('allows unknown in type-predicate parameters', noUnknownParametersBench, [
+    {
+      name: 'predicate',
+      filename: '/bench/predicate.ts',
+      code: 'export function isString(value: unknown): value is string { return typeof value === "string"; }\n',
+    },
+  ]);
 
   it('reports nested unknown inside parameter types', () => {
     const result = replayCreateOnceRule({
-      ruleId: noUnknownParametersBench.ruleId,
-      rule: noUnknownParametersBench.rule,
+      ...noUnknownParametersBench,
       cases: [
         {
           name: 'nested',

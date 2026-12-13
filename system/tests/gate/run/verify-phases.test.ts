@@ -48,7 +48,7 @@ describe('verify phases', () => {
       { projectRoot: cwd, entries: EXECUTE_VERIFY_FIXTURE_ENTRIES, skipPresetProjectChecks: true },
       async (options) => {
         calls.push([...options.args]);
-        return emptyToolResult(options.args, options.name);
+        return Promise.resolve(emptyToolResult(options.args, options.name));
       },
     );
     expect(calls.some((args) => args.includes('--fix') || args.includes('fix'))).toBe(false);
@@ -76,7 +76,7 @@ describe('verify phases', () => {
               ? 'fallow-fix'
               : 'fallow-check',
         );
-        return emptyToolResult(options.args, options.name);
+        return Promise.resolve(emptyToolResult(options.args, options.name));
       },
     );
     expect(result.exitCode).toBe(0);
@@ -89,12 +89,13 @@ describe('verify phases', () => {
   });
 
   it('applies opt-in Fallow fixes with the real binary', async () => {
-    const cwd = await createTypeScriptProject('clean-function/src/index.ts');
+    const cwd = await createTypeScriptProject('fallow-fix/src/index.ts');
     const helper = `${cwd}/src/helper.ts`;
-    await writeTextFile(helper, 'export const used = 1;\nexport const unused = 2;\n');
     await writeTextFile(
-      `${cwd}/src/index.ts`,
-      "import { used } from './helper.js';\nexport function getValue() { return used; }\n",
+      helper,
+      await readTextFile(
+        join(import.meta.dir, '../.quality-fixtures/execute-verify/fallow-fix/src/helper.ts'),
+      ),
     );
     const result = await executeVerify(
       {
@@ -120,9 +121,11 @@ describe('verify phases', () => {
       },
       async (options) => {
         calls.push(options.name);
-        return options.args.includes('fix')
-          ? { exitCode: 2, stdout: '', stderr: 'cannot fix' }
-          : emptyToolResult(options.args, options.name);
+        return Promise.resolve(
+          options.args.includes('fix')
+            ? { exitCode: 2, stdout: '', stderr: 'cannot fix' }
+            : emptyToolResult(options.args, options.name),
+        );
       },
     );
     expect(result.exitCode).toBe(2);
@@ -142,14 +145,14 @@ describe('verify phases', () => {
           fallowDuplicateIgnores: [dir + '-copies/**'],
         },
         stubVerifyTools({
-          fallow: observingToolRun(async (options) => {
+          fallow: observingToolRun((options) => {
             configs.push(configArgOf(options) ?? '');
           }),
         }),
       );
     }
     const [oldCombined, oldDupes, combined, duplicates] = await Promise.all(
-      configs.map((path) => readTextFile(path)),
+      configs.map(async (path) => readTextFile(path)),
     );
     expect(oldCombined).toContain('old-output/**');
     expect(oldDupes).toContain('old-output-copies/**');

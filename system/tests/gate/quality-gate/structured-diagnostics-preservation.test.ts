@@ -1,5 +1,3 @@
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'bun:test';
 
@@ -25,9 +23,9 @@ import {
   expandPath,
   shortenPath,
 } from '#system/gate/quality-gate-run/path-prefixes.ts';
-import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.ts';
+import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.integration.ts';
 
-const { tempDirectories: temporaryRoots } = useTrackedTempDirectories();
+const { makeTempDirectory } = useTrackedTempDirectories();
 
 function render(diagnostics: readonly Diagnostic[]): string {
   return renderDiagnosticBlocks(groupDiagnosticsForPresentation(diagnostics));
@@ -131,8 +129,7 @@ describe('structured diagnostic presentation preservation', () => {
   });
 
   it('R11: a single oversized block spills between findings without an alias legend', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'aqg-full-path-metadata-'));
-    temporaryRoots.push(root);
+    const root = await makeTempDirectory('aqg-full-path-metadata-');
     const diagnostics: Diagnostic[] = Array.from({ length: 8 }, (_, index) => ({
       source: 'test',
       ruleId: 'rule',
@@ -235,8 +232,7 @@ describe('structured diagnostic presentation preservation', () => {
   });
 
   it('F2/F3: a single oversized block retains labels and every execution failure across head and spill', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'aqg-preserve-single-block-'));
-    temporaryRoots.push(root);
+    const root = await makeTempDirectory('aqg-preserve-single-block-');
     const result = mergeCheckResults(
       failedCheckResult(2, 'first failure'),
       { exitCode: 1, diagnostics: labeledDiagnostics() },

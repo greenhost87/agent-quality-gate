@@ -4,34 +4,23 @@ import { applyConfiguredRule } from '#system/presets/write-oxlint-config.ts';
 import type { OxlintRuleSetting } from '#system/presets/write-oxlint-config.ts';
 
 describe('applyConfiguredRule', () => {
-  it('O1 applies options to string severity as a tuple', () => {
-    const rules: Record<string, OxlintRuleSetting> = {
-      'example/rule': 'error',
-    };
-    applyConfiguredRule(rules, 'example/rule', { allowed: ['a.ts'] });
-    expect(rules['example/rule']).toEqual(['error', { allowed: ['a.ts'] }]);
-  });
-
-  it('O2 keeps phase when applying options to object form', () => {
-    const rules: Record<string, OxlintRuleSetting> = {
-      'example/rule': { severity: 'error', phase: 'boundaries' },
-    };
-    applyConfiguredRule(rules, 'example/rule', { allowed: ['a.ts'] });
-    expect(rules['example/rule']).toEqual({
-      severity: 'error',
-      phase: 'boundaries',
-      options: { allowed: ['a.ts'] },
+  const options = { allowed: ['a.ts'] };
+  const cases: [string, OxlintRuleSetting, OxlintRuleSetting][] = [
+    ['applies options to string severity as a tuple', 'error', ['error', options]],
+    [
+      'keeps phase when applying options to object form',
+      { severity: 'error', phase: 'boundaries' },
+      { severity: 'error', phase: 'boundaries', options },
+    ],
+    ['replaces tuple options and keeps severity', ['warn', { stale: true }], ['warn', options]],
+  ];
+  for (const [title, setting, expected] of cases) {
+    it(title, () => {
+      const rules: Record<string, OxlintRuleSetting> = { 'example/rule': setting };
+      applyConfiguredRule(rules, 'example/rule', options);
+      expect(rules['example/rule']).toEqual(expected);
     });
-  });
-
-  it('O3 replaces options on tuple form and keeps severity', () => {
-    const rules: Record<string, OxlintRuleSetting> = {
-      'example/rule': ['warn', { stale: true }],
-    };
-    applyConfiguredRule(rules, 'example/rule', { allowed: ['a.ts'] });
-    expect(rules['example/rule']).toEqual(['warn', { allowed: ['a.ts'] }]);
-  });
-
+  }
   it('no-ops when the rule is missing', () => {
     const rules: Record<string, OxlintRuleSetting> = {};
     applyConfiguredRule(rules, 'example/rule', { allowed: ['a.ts'] });

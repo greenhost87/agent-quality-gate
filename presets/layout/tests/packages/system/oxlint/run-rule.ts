@@ -7,13 +7,19 @@ const run = fixtureRuleRunner(
   resolve(import.meta.dir, '../../../../.quality-fixtures/packages'),
 );
 
-export function runRule(
-  fixture: string,
-  entry: string,
-  options?: typeof phoenixOptions & { privatePackages?: string[] },
-) {
+export async function runRule(fixture: string, entry: string, options?: PackageOptions) {
   return run(fixture, entry, 'packages/package-boundaries', options ? [options] : []);
 }
+type PackageOptions = {
+  allowedRootModules?: string[];
+  alwaysAllowedDependencies?: string[];
+  compositionDirectories?: string[];
+  declaredDependencies?: Record<string, string[]>;
+  nonProductionDirectories?: string[];
+  testDirectories?: string[];
+  testImportablePrivatePackages?: string[];
+  privatePackages?: string[];
+};
 export const phoenixOptions = {
   allowedRootModules: [
     'config.ts',

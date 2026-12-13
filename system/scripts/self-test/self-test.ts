@@ -17,7 +17,12 @@ import {
   isContainerRuntimeAvailable,
 } from './container-runtime.js';
 
-export const ROOT_TEST_PATHS = ['./adapters', './shared', './system'] as const;
+export const ROOT_TEST_PATHS = [
+  './adapters',
+  './shared',
+  './system',
+  './presets/baseline/tests',
+] as const;
 
 export function parseSelfTestArgs(argv: readonly string[]): ParseSelfTestArgsResult {
   const program = createCli('test').option(

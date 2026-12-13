@@ -1,3 +1,7 @@
+import {
+  itReports,
+  itReplays,
+} from 'agent-quality-gate/internal/presets/_shared/tests/rule-replay.ts';
 import { describe, expect, it } from 'bun:test';
 
 import { replayCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
@@ -5,16 +9,12 @@ import { readRuleFixture } from 'agent-quality-gate/internal/presets/baseline/te
 
 import { noInlineMultilineTestDataBench } from './bench.ts';
 describe('no-inline-multiline-test-data reports', () => {
-  it('reports once per newline join on hot-test-data', () => {
-    const result = replayCreateOnceRule({
-      ruleId: noInlineMultilineTestDataBench.ruleId,
-      rule: noInlineMultilineTestDataBench.rule,
-      cases: noInlineMultilineTestDataBench.cases,
-    });
-    const reports = result.cases[0]?.reports ?? [];
-    expect(reports.length).toBe(120);
-    expect(reports.every((report) => report.messageId === 'inlineData')).toBe(true);
-  });
+  itReports(
+    'reports once per newline join on hot-test-data',
+    noInlineMultilineTestDataBench,
+    'inlineData',
+    120,
+  );
 
   it('applies test directory overrides when the options change', () => {
     const file = {
@@ -23,8 +23,7 @@ describe('no-inline-multiline-test-data reports', () => {
       code: readRuleFixture(import.meta.dir, 'static-concat.txt'),
     };
     const result = replayCreateOnceRule({
-      ruleId: noInlineMultilineTestDataBench.ruleId,
-      rule: noInlineMultilineTestDataBench.rule,
+      ...noInlineMultilineTestDataBench,
       cases: [
         { ...file, name: 'configured', options: [{ testDirectories: ['checks'] }] },
         { ...file, name: 'other', options: [{ testDirectories: ['specs'] }] },
@@ -34,50 +33,37 @@ describe('no-inline-multiline-test-data reports', () => {
     expect(result.cases[1]?.reports).toEqual([]);
   });
 
-  it('reports the outer static concatenation once', () => {
-    const result = replayCreateOnceRule({
-      ruleId: noInlineMultilineTestDataBench.ruleId,
-      rule: noInlineMultilineTestDataBench.rule,
-      cases: [
-        {
-          name: 'static-concat',
-          filename: '/bench/tests/static-concat.test.ts',
-          code: readRuleFixture(import.meta.dir, 'static-concat.txt'),
-        },
-      ],
-    });
-    expect(result.cases[0]?.reports.length).toBe(1);
-    expect(result.cases[0]?.reports[0]?.messageId).toBe('inlineData');
-  });
+  itReplays(
+    'reports the outer static concatenation once',
+    noInlineMultilineTestDataBench,
+    [
+      {
+        name: 'static-concat',
+        filename: '/bench/tests/static-concat.test.ts',
+        code: readRuleFixture(import.meta.dir, 'static-concat.txt'),
+      },
+    ],
+    [['inlineData']],
+  );
 
-  it('still reports a multiline literal inside a non-static join', () => {
-    const result = replayCreateOnceRule({
-      ruleId: noInlineMultilineTestDataBench.ruleId,
-      rule: noInlineMultilineTestDataBench.rule,
-      cases: [
-        {
-          name: 'dynamic-join',
-          filename: '/bench/tests/dynamic-join.test.ts',
-          code: readRuleFixture(import.meta.dir, 'dynamic-join.txt'),
-        },
-      ],
-    });
-    expect(result.cases[0]?.reports.length).toBe(1);
-    expect(result.cases[0]?.reports[0]?.messageId).toBe('inlineData');
-  });
+  itReplays(
+    'still reports a multiline literal inside a non-static join',
+    noInlineMultilineTestDataBench,
+    [
+      {
+        name: 'dynamic-join',
+        filename: '/bench/tests/dynamic-join.test.ts',
+        code: readRuleFixture(import.meta.dir, 'dynamic-join.txt'),
+      },
+    ],
+    [['inlineData']],
+  );
 
-  it('ignores single-line string data', () => {
-    const result = replayCreateOnceRule({
-      ruleId: noInlineMultilineTestDataBench.ruleId,
-      rule: noInlineMultilineTestDataBench.rule,
-      cases: [
-        {
-          name: 'one-line',
-          filename: '/bench/tests/one-line.test.ts',
-          code: readRuleFixture(import.meta.dir, 'one-line.txt'),
-        },
-      ],
-    });
-    expect(result.cases[0]?.reports).toEqual([]);
-  });
+  itReplays('ignores single-line string data', noInlineMultilineTestDataBench, [
+    {
+      name: 'one-line',
+      filename: '/bench/tests/one-line.test.ts',
+      code: readRuleFixture(import.meta.dir, 'one-line.txt'),
+    },
+  ]);
 });

@@ -10,7 +10,7 @@ import { followUpForSettledResult } from '#system/gate/quality-gate-run/quality-
 import { VERIFY_FAILURE_LOG_RELATIVE_PATH } from '#system/gate/quality-gate-run/quality-gate-run.ts';
 import { getOptionalEnv, setEnv } from '#system/gate/read-env/read-env.ts';
 import type { Diagnostic } from '#system/gate/run/check-result.ts';
-import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.ts';
+import { useTrackedTempDirectories } from '#system/tests/support/tracked-temp-directories.integration.ts';
 
 const { makeTempDirectory } = useTrackedTempDirectories();
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'bun:test';
 
 import { parsePresetConfig } from 'agent-quality-gate/internal/presets/layout/gate-config.ts';
@@ -77,10 +78,7 @@ test('parses depth and capacity limits only for watched roots', () => {
 });
 
 test('extracts nested route modules from a route manifest', () => {
-  const source = `
-    route('workflows', './app/workflow/list/list.tsx'),
-    route('workflows/:id', './app/workflow/edit/edit.tsx'),
-  `;
+  const source = readFileSync(new URL('../fixtures/nested-routes.txt', import.meta.url), 'utf8');
   expect([...routeModuleReferences(source, 'app/app', 'app/routes.ts')]).toEqual([
     'app/app/workflow/list/list.tsx',
     'app/app/workflow/edit/edit.tsx',

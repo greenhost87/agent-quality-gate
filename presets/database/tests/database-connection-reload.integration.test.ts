@@ -1,9 +1,10 @@
+import { loadConnection } from './support/connection-module.ts';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chdir } from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { SQL, file } from 'bun';
+import { file } from 'bun';
 import { getRequiredEnv, setEnv } from '@/system/config/environment';
 import { useIsolatedTestDatabase } from 'agent-quality-gate/internal/presets/database/payload/tests/setup/testDatabase.ts';
 
@@ -15,13 +16,7 @@ const environmentModuleUrl = pathToFileURL(
   resolve(presetRoot, '../config/payload/system/config/environment.ts'),
 ).href;
 
-type ConnectionModule = {
-  sql: SQL;
-  getDatabaseGeneration: () => number;
-  closeDatabase: () => Promise<void>;
-};
-
-const loadedModules: ConnectionModule[] = [];
+const loadedModules: ReturnType<typeof loadConnection>[] = [];
 const temporaryDirectories: string[] = [];
 
 useIsolatedTestDatabase(import.meta.path);
@@ -36,14 +31,16 @@ afterEach(async () => {
     }
   } finally {
     await Promise.all(
-      temporaryDirectories
-        .splice(0)
-        .map(async (directory) => await rm(directory, { recursive: true, force: true })),
+      temporaryDirectories.splice(0).map(async (directory) => {
+        await rm(directory, { recursive: true, force: true });
+      }),
     );
   }
 });
 
-async function loadConnectionModuleInstance(tag: string): Promise<ConnectionModule> {
+async function loadConnectionModuleInstance(
+  tag: string,
+): Promise<ReturnType<typeof loadConnection>> {
   await mkdir(join(presetRoot, 'tmp'), { recursive: true });
   const directory = await mkdtemp(join(presetRoot, 'tmp', `aqg-database-connection-${tag}-`));
   temporaryDirectories.push(directory);
@@ -58,9 +55,7 @@ async function loadConnectionModuleInstance(tag: string): Promise<ConnectionModu
     ),
   );
 
-  const connectionModule = (await import(
-    pathToFileURL(connectionDestination).href
-  )) as ConnectionModule;
+  const connectionModule = loadConnection(connectionDestination);
   loadedModules.push(connectionModule);
   return connectionModule;
 }
@@ -76,6 +71,7 @@ describe('database connection module reload', () => {
     const first = await loadConnectionModuleInstance('first');
     const second = await loadConnectionModuleInstance('second');
 
+    expect(first).not.toBe(second);
     expect(first.getDatabaseGeneration()).toBe(second.getDatabaseGeneration());
     const firstRows = await first.sql<{ value: number }[]>`SELECT 1 AS value`;
     const secondRows = await second.sql<{ value: number }[]>`SELECT 1 AS value`;

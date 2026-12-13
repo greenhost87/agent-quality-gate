@@ -1,3 +1,4 @@
+import { itReplays } from 'agent-quality-gate/internal/presets/_shared/tests/rule-replay.ts';
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -19,8 +20,7 @@ const bunValibotFixture = readFileSync(
 describe('no-handmade-json-types reports', () => {
   it('reports each recursive JSON type once', () => {
     const result = replayCreateOnceRule({
-      ruleId: noHandmadeJsonTypesBench.ruleId,
-      rule: noHandmadeJsonTypesBench.rule,
+      ...noHandmadeJsonTypesBench,
       cases: [noHandmadeJsonTypesBench.cases[0]],
     });
     const reports = result.cases[0]?.reports ?? [];
@@ -44,19 +44,16 @@ describe('no-handmade-json-types reports', () => {
     expect(astIndexBuildStats().builds).toBe(0);
   });
 
-  it('allows Bun + valibot InferOutput without handmade JSON types', () => {
-    const result = replayCreateOnceRule({
-      ruleId: noHandmadeJsonTypesBench.ruleId,
-      rule: noHandmadeJsonTypesBench.rule,
-      cases: [
-        {
-          name: 'bun-valibot',
-          filename: '/bench/system/config/schema.ts',
-          cwd: '/bench',
-          code: bunValibotFixture,
-        },
-      ],
-    });
-    expect(result.cases[0]?.reports).toEqual([]);
-  });
+  itReplays(
+    'allows Bun + valibot InferOutput without handmade JSON types',
+    noHandmadeJsonTypesBench,
+    [
+      {
+        name: 'bun-valibot',
+        filename: '/bench/system/config/schema.ts',
+        cwd: '/bench',
+        code: bunValibotFixture,
+      },
+    ],
+  );
 });

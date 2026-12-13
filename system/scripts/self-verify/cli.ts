@@ -1,3 +1,4 @@
+import { SHIPPED_PRESET_NAMES } from '#system/presets/preset-catalog.js';
 import type { VerifyRequest } from '#system/gate/run/execute-verify.js';
 
 const LOCAL_ENTRIES = [
@@ -55,13 +56,15 @@ const LOCAL_MODULE_PLACEMENT = {
 } as const;
 
 const LOCAL_IGNORE_PATTERNS = [
-  'system/tests/gate/**/fixtures/**',
   'system/configs/oxlint.config.ts',
-  'presets/**/*',
+  // Each package runs Oxlint with its own policy (notably PostgreSQL vs SQLite).
+  // Fallow also uses the negated globs below for cross-package clone detection.
+  ...SHIPPED_PRESET_NAMES.map((name) => 'presets/' + name + '/**'),
+  'presets/_shared/database-preflight/**',
   '!presets/baseline/oxlint/**',
   '!presets/baseline/gate-config.ts',
+  '!presets/*/tests/**',
   'system/tests/scripts/.quality-fixtures/**',
-  'system/tests/**',
   'system/tests/gate/.quality-fixtures/**',
   'presets/*/.quality-fixtures/**',
 ] as const;

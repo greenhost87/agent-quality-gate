@@ -1,3 +1,4 @@
+import type { OxlintRuleSetting } from 'agent-quality-gate/shared/oxlint';
 import { expect, test } from 'bun:test';
 
 import {
@@ -27,7 +28,7 @@ test('applies configured project paths to lint and managed files', () => {
     scenarioDirectory: 'specs/ui',
     helperPath: 'specs/support/scenario.ts',
   };
-  const rules: Parameters<typeof applyConfiguredRules>[0] = {
+  const rules: Record<string, OxlintRuleSetting> = {
     'playwright-scenarios/scenario-contract': 'error',
   };
   applyConfiguredRules(rules, config);

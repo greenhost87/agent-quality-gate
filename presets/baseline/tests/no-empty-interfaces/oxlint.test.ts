@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { packagedAssetsDirectory, readOxlintConfig } from 'agent-quality-gate/shared/verify';
-import { lintBaselineFixtures } from 'agent-quality-gate/internal/presets/baseline/tests/support/run-oxlint.ts';
+import { lintBaselineFixtures } from 'agent-quality-gate/internal/presets/baseline/tests/support/run-oxlint.integration.ts';
 
 const rule = 'aqg/no-empty-interfaces';
 const emptyObjectType = 'typescript/no-empty-object-type';

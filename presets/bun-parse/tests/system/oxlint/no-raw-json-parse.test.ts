@@ -1,49 +1,44 @@
-import { resolve } from 'node:path';
-import { lintFixtureFiles } from 'agent-quality-gate/testing/oxlint';
-import { expect, test } from 'bun:test';
+import {
+  testRuleFixtures,
+  expectLintMessages,
+} from 'agent-quality-gate/internal/presets/_shared/tests/rule-fixtures.ts';
+import { test } from 'bun:test';
 
 import { runRule } from './run-rule.ts';
 
 const rule = 'bun-parse/no-raw-json-parse';
-const jsonParseMessage = 'JSON.parse is banned outside tests.';
 const jsonMethodMessage = 'Non-Bun .json() is banned outside tests.';
 const unvalidatedBunJsonMessage = 'Pass Bun JSON into v.parse(Schema, raw) before use.';
-const unvalidatedParseJsonMessage =
-  'Parse JSON text with v.pipe(v.string(), v.parseJson(), Schema); do not stop at unknown.';
 
-async function expectRejected(fixture: string, entry: string, message: string) {
-  const result = await runRule(`no-raw-json-parse/invalid/${fixture}`, entry, rule);
-  expect(result).toContain(message);
-}
-
-async function expectAllowed(fixture: string, entry: string) {
-  const result = await runRule(`no-raw-json-parse/valid/${fixture}`, entry, rule);
-  expect(result).toEqual([]);
-}
-
-test('no-raw-json-parse rejects JSON.parse outside allowlisted paths', async () => {
-  await expectRejected('json-parse', 'utils.ts', jsonParseMessage);
-});
-
-test('no-raw-json-parse rejects response.json outside allowlisted paths', async () => {
-  await expectRejected('response-json', 'app/client.ts', jsonMethodMessage);
-});
-
-test('no-raw-json-parse rejects JSON.parse inside an http helper', async () => {
-  await expectRejected('http-home', 'http/parse-json-body.ts', jsonParseMessage);
-});
-
-test('no-raw-json-parse rejects unvalidated JSON returned from an http helper', async () => {
-  await expectRejected('http-unvalidated', 'http/parse-json.ts', jsonParseMessage);
-});
-
-test('no-raw-json-parse allows JSON.parse under tests/', async () => {
-  await expectAllowed('tests-home', 'tests/fixture-load.ts');
-});
-
-test('no-raw-json-parse rejects JSON.parse under scripts/', async () => {
-  await expectRejected('scripts-home', 'scripts/load-config.ts', jsonParseMessage);
-});
+testRuleFixtures(runRule, rule, [
+  {
+    messages: ['JSON.parse is banned outside tests.'],
+    entries: {
+      'json-parse': 'utils.ts',
+      'http-home': 'http/parse-json-body.ts',
+      'http-unvalidated': 'http/parse-json.ts',
+      'scripts-home': 'scripts/load-config.ts',
+    },
+  },
+  {
+    messages: ['Non-Bun .json() is banned outside tests.'],
+    entries: { 'response-json': 'app/client.ts' },
+  },
+  {
+    messages: [],
+    entries: { 'tests-home': 'tests/fixture-load.ts', 'json-string-pipe': 'system/config/load.ts' },
+  },
+  {
+    messages: [
+      'Parse JSON text with v.pipe(v.string(), v.parseJson(), Schema); do not stop at unknown.',
+    ],
+    entries: {
+      'bare-parse-json-text': 'http/parse-json.ts',
+      'bare-parse-json-const': 'http/parse-json.ts',
+      'bare-parse-json-two-step': 'system/config/load.ts',
+    },
+  },
+]);
 
 test('Bun JSON validation resolves aliases, declaration order and shadowed bindings', () => {
   const cases: Record<string, string[]> = {
@@ -67,35 +62,5 @@ test('Bun JSON validation resolves aliases, declaration order and shadowed bindi
     'invalid/bound-bun-shadowed/system/config/load.ts': [jsonMethodMessage],
     'invalid/bound-let/system/config/load.ts': [jsonMethodMessage],
   };
-  const diagnostics = lintFixtureFiles(
-    resolve(import.meta.dir, '../../../.quality-fixtures/no-raw-json-parse'),
-    resolve(import.meta.dir, '../../fixtures/bun-parse/no-raw-json-parse.json'),
-    Object.keys(cases),
-  );
-  for (const [entry, expected] of Object.entries(cases)) {
-    expect(
-      diagnostics(entry).map((report) => report.message),
-      entry,
-    ).toEqual(expected);
-  }
-});
-
-test('no-raw-json-parse rejects bare v.parseJson text pipe', async () => {
-  await expectRejected('bare-parse-json-text', 'http/parse-json.ts', unvalidatedParseJsonMessage);
-});
-
-test('no-raw-json-parse rejects const bare v.parseJson text pipe', async () => {
-  await expectRejected('bare-parse-json-const', 'http/parse-json.ts', unvalidatedParseJsonMessage);
-});
-
-test('no-raw-json-parse rejects two-step bare v.parseJson text pipe', async () => {
-  await expectRejected(
-    'bare-parse-json-two-step',
-    'system/config/load.ts',
-    unvalidatedParseJsonMessage,
-  );
-});
-
-test('no-raw-json-parse allows domain schema in v.parseJson text pipe', async () => {
-  await expectAllowed('json-string-pipe', 'system/config/load.ts');
+  expectLintMessages(import.meta.dir, rule, cases, true);
 });

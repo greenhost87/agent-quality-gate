@@ -1,0 +1,3 @@
+{
+  "header": "// ignored\u2028/* multiline\r\ncomment */\r\nimport { /* inside import */\r\nitem\r\n} from \"./dependency\"; "
+}
