@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, join, posix, relative, sep } from 'node:path';
 
 import {
   checkResultFromDiagnostics,
@@ -7,7 +7,7 @@ import {
   type PresetCheckModule,
   readProjectPackageJson,
 } from 'agent-quality-gate/shared/preset';
-import { parsePresetConfig } from './gate-config.ts';
+import { hintsForDiagnostics, parsePresetConfig } from './gate-config.ts';
 
 const PLAYWRIGHT_PACKAGE = '@playwright/test';
 const CONFIG_BASENAMES = [
@@ -44,45 +44,54 @@ async function projectUsesPlaywright(projectRoot: string, e2eDirectory: string):
   );
 }
 
-function hasPlaywrightConfig(projectRoot: string): boolean {
-  for (const basename of CONFIG_BASENAMES) {
-    if (existsSync(join(projectRoot, basename))) {
-      return true;
-    }
+function hasScopedConfigFile(projectRoot: string, configPath: string): boolean {
+  try {
+    const configFile = realpathSync(join(projectRoot, configPath));
+    const fromRoot = relative(realpathSync(projectRoot), configFile);
+    return (
+      fromRoot.length > 0 &&
+      fromRoot !== '..' &&
+      !fromRoot.startsWith('..' + sep) &&
+      !isAbsolute(fromRoot) &&
+      statSync(configFile).isFile()
+    );
+  } catch {
+    return false;
   }
-  return false;
+}
+
+function missingConfigMessage(configPath: string | undefined, e2eDirectory: string): string {
+  if (configPath !== undefined) {
+    return `add ${configPath} within the scope with use.baseURL and webServer`;
+  }
+  const nestedConfig = posix.join(posix.dirname(e2eDirectory), 'playwright.config.ts');
+  const rootMessage = 'add playwright.config.ts with use.baseURL and webServer';
+  return nestedConfig === 'playwright.config.ts'
+    ? rootMessage
+    : `${rootMessage}, or set presets.playwright.configPath to ${nestedConfig}`;
 }
 
 async function playwrightPreflight(
   projectRoot: string,
   presetConfig?: object,
 ): Promise<CheckResult | undefined> {
-  const e2eDirectory = parsePresetConfig(presetConfig)?.e2eDirectory ?? '';
+  const { e2eDirectory = '', configPath } = parsePresetConfig(presetConfig) ?? {};
+  const candidates = configPath === undefined ? CONFIG_BASENAMES : [configPath];
   if (
-    !(await projectUsesPlaywright(projectRoot, e2eDirectory)) ||
-    hasPlaywrightConfig(projectRoot)
+    (configPath === undefined && !(await projectUsesPlaywright(projectRoot, e2eDirectory))) ||
+    candidates.some((candidate) => hasScopedConfigFile(projectRoot, candidate))
   ) {
     return undefined;
   }
-  return checkResultFromDiagnostics(
-    [
-      {
-        source: 'playwright',
-        ruleId: 'playwright/config',
-        severity: 'error',
-        message: 'add playwright.config.ts with use.baseURL and webServer',
-      },
-    ],
+  const diagnostics = [
     {
-      hints: [
-        {
-          kind: 'document',
-          id: 'playwright-e2e',
-          body: `# playwright-e2e\n\nUse Playwright end-to-end tests for user-visible behavior. Keep tests black-box, configure baseURL and webServer, and mock only canonical external origins.\n`,
-        },
-      ],
+      source: 'playwright',
+      ruleId: 'playwright/config',
+      severity: 'error' as const,
+      message: missingConfigMessage(configPath, e2eDirectory),
     },
-  );
+  ];
+  return checkResultFromDiagnostics(diagnostics, { hints: hintsForDiagnostics(diagnostics) });
 }
 
 const checkModule: PresetCheckModule = {

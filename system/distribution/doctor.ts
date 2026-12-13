@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import packageJson from '#package' with { type: 'json' };
 import { findProjectForCwd, type GlobalProject } from '../config/global-config/global-config.js';
 import { scopeError, selectedPackages } from '../config/linked-checkout/linked-checkout.js';
+import { validatePresetOptions } from '../presets/load-preset-gate-config.js';
 import { resolvePresetContract } from '../presets/preset-catalog.js';
 import { fallowExecutablePath, lintToolPath } from '../gate/run/verify-tool-run.js';
 import { runNodeProcess } from '../process/run-node-tool/run-node-tool.js';
@@ -69,7 +70,7 @@ function wiring() {
     );
 }
 async function inspectionTarget(json: boolean) {
-  const config = await verificationConfig(undefined, json);
+  const config = await verificationConfig(undefined, json, true);
   if (!config) return undefined;
   const configured = findProjectForCwd(process.cwd(), config.projects);
   if (!configured) {
@@ -95,7 +96,7 @@ export async function inspectionPlan(project: GlobalProject) {
     project.testRunner === 'jest'
       ? [...project.presets, 'jest']
       : project.presets.filter((name) => name !== 'jest' || project.testRunner === undefined);
-  const { names } = await resolvePresetContract(references, project.baselinePreset);
+  const { names, activated } = await resolvePresetContract(references, project.baselinePreset);
   const tools = [
     { name: 'oxlint', path: lintToolPath('oxlint'), native: false },
     { name: 'tsrs', path: lintToolPath('tsrs'), native: true },
@@ -103,7 +104,11 @@ export async function inspectionPlan(project: GlobalProject) {
   ];
   if (project.uiInventory || names.includes('playwright-scenarios'))
     tools.push({ name: 'agent-ui-inventory', path: inventoryExecutable(), native: true });
-  return { names, tools };
+  return {
+    names,
+    tools,
+    configError: await validatePresetOptions(activated, project.presetConfig),
+  };
 }
 
 export async function inspectProject(json: boolean, last?: string) {
@@ -114,7 +119,11 @@ export async function inspectProject(json: boolean, last?: string) {
     report(root, last, json);
     return;
   }
-  const { names, tools } = await inspectionPlan(project);
+  const { names, tools, configError } = await inspectionPlan(project);
+  if (configError) {
+    output(json, 2, configError);
+    return;
+  }
   const checks = await Promise.all(
     tools.map(async (tool) => {
       if (tool.name === 'tsrs' && !canRunAnalyzer(tool.path + '-lint')) {

@@ -51,14 +51,15 @@ describe('e2e-runner reports', () => {
       cases: [
         {
           name: 'bad-filename',
-          filename: '/bench/tests/e2e/visualizer.test.ts',
+          filename: '/bench/web/e2e/visualizer.test.ts',
           cwd: '/bench',
-          options: [{ e2eDirectory: 'tests/e2e' }],
+          options: [{ e2eDirectory: 'web/e2e' }],
           code: 'export const ok = true;\n',
         },
       ],
     });
     const reports = result.cases[0]?.reports ?? [];
-    expect(reports.some((report) => report.messageId === 'filename')).toBe(true);
+    const report = reports.find((item) => item.messageId === 'filename');
+    expect(report?.data).toEqual({ directory: 'web/e2e' });
   });
 });

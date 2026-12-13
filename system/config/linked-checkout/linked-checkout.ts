@@ -4,6 +4,9 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { GlobalProject } from '../global-config/global-config.js';
 import { readTextFileSync } from '#system/process/files/files.js';
 import { canonicalizePath, pathIsInside, selectDeepestRoot } from '#system/process/files/paths.js';
+import { runCapturedProcessSync } from '#system/process/run-command/run-command.js';
+
+type Checkout = { commonDir: string; gitDir: string; toplevel: string };
 
 function readTrimmedFile(path: string): string | undefined {
   try {
@@ -35,10 +38,7 @@ function commonDirForGitDir(gitDir: string): string {
   return canonicalizePath(resolve(gitDir, relativeCommon));
 }
 
-function checkoutAtGitPath(
-  toplevel: string,
-  gitPath: string,
-): { commonDir: string; toplevel: string } | undefined {
+function checkoutAtGitPath(toplevel: string, gitPath: string): Checkout | undefined {
   let gitStat: Stats;
   try {
     gitStat = statSync(gitPath);
@@ -46,7 +46,8 @@ function checkoutAtGitPath(
     return undefined;
   }
   if (gitStat.isDirectory()) {
-    return { commonDir: canonicalizePath(gitPath), toplevel };
+    const gitDir = canonicalizePath(gitPath);
+    return { commonDir: gitDir, gitDir, toplevel };
   }
   if (!gitStat.isFile()) {
     return undefined;
@@ -55,10 +56,10 @@ function checkoutAtGitPath(
   if (gitDir === undefined || !existsSync(gitDir)) {
     return undefined;
   }
-  return { commonDir: commonDirForGitDir(gitDir), toplevel };
+  return { commonDir: commonDirForGitDir(gitDir), gitDir, toplevel };
 }
 
-function discoverGitCheckout(start: string): { commonDir: string; toplevel: string } | undefined {
+function discoverGitCheckout(start: string): Checkout | undefined {
   let current = canonicalizePath(start);
   let previous = '';
   while (current !== previous) {
@@ -70,6 +71,28 @@ function discoverGitCheckout(start: string): { commonDir: string; toplevel: stri
     current = dirname(current);
   }
   return undefined;
+}
+
+export function projectRegistrationLocation(cwd: string): { root: string; scope?: string } {
+  const current = canonicalizePath(cwd);
+  const checkout = discoverGitCheckout(current);
+  if (!checkout) return { root: current };
+  let root = checkout.toplevel;
+  if (checkout.gitDir !== checkout.commonDir) {
+    const { exitCode, stdout } = runCapturedProcessSync({
+      command: 'git',
+      args: ['worktree', 'list', '--porcelain', '-z'],
+      cwd: current,
+    });
+    const [main, ...fields] = stdout.split('\0', 4);
+    if (exitCode !== 0 || !main?.startsWith('worktree ') || fields.includes('bare'))
+      throw new Error('Cannot identify the main Git checkout for registration.');
+    root = canonicalizePath(main.slice('worktree '.length));
+    if (discoverGitCheckout(root)?.commonDir !== checkout.commonDir)
+      throw new Error('Cannot identify the main Git checkout for registration.');
+  }
+  const scope = relative(checkout.toplevel, current);
+  return scope ? { root, scope } : { root };
 }
 
 export function resolveLinkedCheckoutRoot(cwd: string, configuredRoot: string): string {

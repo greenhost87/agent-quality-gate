@@ -3,7 +3,8 @@
 # AQG verifies JavaScript and TypeScript projects with Oxlint and Fallow.
 # baselinePreset defaults to baseline; set false to omit it or provide a
 # shipped/home-installed replacement name. Packaged checks still run.
-# scope selects a package directory within root, including linked worktrees.
+# Use the main Git checkout as root and the package path as scope.
+# AQG uses the same registration from linked worktrees.
 # testRunner accepts bun (default), jest or vitest. testDirectories adds
 # test helpers such as [testkit]. See docs/configuration.md for fallow,
 # boundaryFiles and baseline options allowedAbsence and unknownParameters.
@@ -28,9 +29,10 @@
 # Gate policy stays in this file only — never in the target repo — so agents cannot
 # disable presets or weaken rules through ordinary project edits.
 #
-# Unknown keys are ignored. Invalid project option shapes skip that project;
-# preset-specific invalid options are handled by the owning preset parser.
-# Automatic integrations skip invalid YAML. Explicit CLI checks report it.
+# Unknown keys in strict sections such as fallow are configuration errors.
+# Other unknown keys are ignored. Each preset validates its own options.
+# Run aqg doctor for validation paths and reasons.
+# Automatic integrations skip invalid YAML and invalid project entries.
 #
 # `projectDefaults` optionally defines fields shared by every project. Nested
 # objects are merged recursively; project-level scalars and lists replace defaults.

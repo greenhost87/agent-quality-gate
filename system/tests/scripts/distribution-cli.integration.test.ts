@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { createEnv } from '#system/gate/read-env/read-env.ts';
-import { spawnSync } from 'bun';
+import { spawnSync, YAML } from 'bun';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,6 +22,7 @@ const auditSchema = v.pipe(
   }),
 );
 const cli = resolve(import.meta.dir, '../../distribution/cli.ts');
+const fixtures = join(import.meta.dir, '.quality-fixtures/distribution-cli');
 let base: string, home: string, root: string, config: string, entry: string;
 beforeEach(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), 'aqg cli ')));
@@ -37,13 +38,111 @@ afterEach(() => {
   rmSync(base, { recursive: true, force: true });
 });
 function run(...args: string[]) {
+  return runAt(root, ...args);
+}
+function runAt(cwd: string, ...args: string[]) {
   const child = spawnSync([process.execPath, cli, ...args], {
-    cwd: root,
+    cwd,
     env: createEnv({ HOME: home, AGENT_QUALITY_GATE_HOME: home }),
     stdin: 'ignore',
   });
   return { code: child.exitCode, text: child.stdout.toString(), error: child.stderr.toString() };
 }
+test('doctor reports config paths and logs them without exposing values to verify', () => {
+  const secret = join(home, 'private-value');
+  writeFileSync(
+    config,
+    JSON.stringify({
+      projects: [
+        { root, entries: ['src/index.ts'], fallow: { unknownExample: secret } },
+        { root: secret, entries: [secret] },
+      ],
+    }),
+  );
+  const doctor = run('doctor', '--json');
+  expect(doctor.code).toBe(2);
+  const result = v.parse(
+    v.object({ status: v.string(), message: v.string() }),
+    JSON.parse(doctor.text),
+  );
+  expect(result.status).toBe('invalid_config');
+  expect(result.message).toContain('projects[0].fallow.unknownExample: unknown key');
+  expect(result.message).toContain(
+    'projects[1].entries: expected a non-empty list of project-relative globs',
+  );
+  expect(doctor.text + doctor.error).not.toContain(secret);
+  const verify = run('verify', '--json');
+  expect(verify.code).toBe(2);
+  expect(verify.text + verify.error).not.toContain('unknownExample');
+  const log = readFileSync(join(home, 'aqg-internal-failure.log'), 'utf8');
+  expect(log).toContain('projects[0].fallow.unknownExample: unknown key');
+  expect(log).not.toContain(secret);
+  writeFileSync(config, readFileSync(join(fixtures, 'no-projects.yaml')));
+  expect(run('doctor').text).toContain('projects: required key');
+});
+
+test('doctor and verify report invalid preset fields without their values', () => {
+  const secret = 'https://example.test/secret-path';
+  const presets = { playwright: { externalMockOrigins: [secret] } };
+  writeFileSync(
+    config,
+    JSON.stringify({ projects: [{ root, entries: ['src/index.ts'], presets }] }),
+  );
+  for (const command of ['doctor', 'verify']) {
+    const { code, text, error } = run(command, '--json');
+    const output = text + error;
+    expect(code, command).toBe(2);
+    expect(output).toContain('presets.playwright.externalMockOrigins');
+    expect(output).not.toContain(secret);
+  }
+});
+
+test('init finds a Nest module and nested Vite entry from a linked worktree', () => {
+  const scope = 'src/catalog';
+  const app = join(root, scope);
+  const nest = 'src/bootstrap/store.module.ts';
+  const vite = 'web/src/main.tsx';
+  mkdirSync(join(app, 'src/bootstrap'), { recursive: true });
+  mkdirSync(join(app, 'web/src'), { recursive: true });
+  writeFileSync(join(app, nest), readFileSync(join(fixtures, 'store-module.txt')));
+  writeFileSync(join(app, 'web/package.json'), '{"devDependencies":{"vite":"1"}}');
+  writeFileSync(join(app, 'web/index.html'), '<script type="module" src="/src/main.tsx"></script>');
+  writeFileSync(join(app, vite), 'export {};\n');
+  function git(...args: string[]) {
+    const result = spawnSync(['git', ...args], { cwd: root, stdin: 'ignore' });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+  }
+  git('init');
+  git('add', '.');
+  git(
+    '-c',
+    'user.name=AQG',
+    '-c',
+    'user.email=aqg@example.invalid',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-m',
+    'fixture',
+  );
+  const worktree = join(base, 'linked checkout');
+  git('worktree', 'add', '--detach', worktree, 'HEAD');
+  const cwd = join(worktree, scope);
+  const preview = runAt(cwd, 'init', '--dry-run');
+  expect(preview.code, preview.error).toBe(0);
+  expect(YAML.parse(preview.text)).toEqual([{ root, scope, entries: [nest, vite], presets: {} }]);
+  const explicit = runAt(cwd, 'init', '--dry-run', '--entry', vite);
+  expect(explicit.code, explicit.error).toBe(0);
+  expect(YAML.parse(explicit.text)).toEqual([{ root, scope, entries: [vite], presets: {} }]);
+  const direct = runAt(app, 'init', '--dry-run');
+  expect(direct.text).toBe(preview.text);
+  writeFileSync(join(cwd, 'src/bootstrap/second.module.ts'), readFileSync(join(cwd, nest), 'utf8'));
+  const ambiguous = runAt(cwd, 'init', '--dry-run');
+  expect(ambiguous.error).toContain('No entry detected');
+  expect(ambiguous.text).toBe('');
+  writeFileSync(config, JSON.stringify({ projects: [{ root, scope, entries: [nest, vite] }] }));
+  expect(runAt(cwd, 'init', '--dry-run').error).toContain('Project already registered');
+});
 test('CLI separates missing project, malformed configuration and successful verification', () => {
   expect(run('verify', '--json').code).toBe(4);
   const invalid = 'projects: [';

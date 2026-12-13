@@ -27,10 +27,10 @@ test('Foreman-shaped visualizer e2e is rejected as a custom Playwright runner', 
     'Playwright e2e must use the page fixture; do not call chromium.launch, firefox.launch, or webkit.launch.',
   );
   expect(result).toContain(
-    'Playwright e2e must not spawn the app server; declare webServer in playwright.config.ts.',
+    'Playwright e2e must not spawn the app server; declare webServer in the Playwright configuration.',
   );
   expect(result).toContain(
-    'Playwright e2e must not import tests/setup/testDatabase.ts; start the app through playwright.config webServer.',
+    'Playwright e2e must not import the Bun test database helper; start the app through Playwright webServer.',
   );
 });
 
@@ -48,12 +48,12 @@ for (const [fixture, rule, message] of [
   [
     'e2e-runner/invalid/spawn-spec',
     runnerRule,
-    'Playwright e2e must not spawn the app server; declare webServer in playwright.config.ts.',
+    'Playwright e2e must not spawn the app server; declare webServer in the Playwright configuration.',
   ],
   [
     'e2e-runner/invalid/test-database',
     runnerRule,
-    'Playwright e2e must not import tests/setup/testDatabase.ts; start the app through playwright.config webServer.',
+    'Playwright e2e must not import the Bun test database helper; start the app through Playwright webServer.',
   ],
   [
     'e2e-black-box/invalid/dao-import',

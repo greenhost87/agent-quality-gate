@@ -13,7 +13,7 @@ jobs:
       - name: Check all diagnostic groups
         env:
           AGENT_QUALITY_GATE_HOME: ${{ runner.temp }}/aqg-home
-          AQG_VERSION: '3.0.0'
+          AQG_VERSION: '3.0.1'
           AQG_SHA256: ${{ vars.AQG_LINUX_X64_SHA256 }}
         run: |
           set -euo pipefail

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { checkResultFromOxlintToolRun } from '#system/gate/run/verify-tool-run.ts';
 
 import {
   diagnosticFromOxlintJson,
@@ -73,7 +74,12 @@ describe('oxlint JSON adapter', () => {
   });
 
   it('treats invalid JSON as a parse failure, not an empty pass', () => {
-    const parsed = parseOxlintJsonOutput('{not-json');
-    expect(parsed.ok).toBe(false);
+    const stdout = '{"diagnostics":[{"message":"ошибка';
+    const result = checkResultFromOxlintToolRun({ exitCode: 1, stdout, stderr: '' }, new Set());
+    expect(result.failures?.[0]).toMatchObject({
+      message: 'oxlint returned malformed JSON (exit 1, stdout 40 bytes)',
+      stdout,
+    });
+    expect(result.diagnostics).toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
-import { verifyDupesFallowConfigPathForProject } from '#system/config/project-artifacts.js';
+import { verifyNormalizedTestDupesFallowConfigPathForProject } from '#system/config/project-artifacts.js';
+import type { FallowDuplicatesPolicy } from '#system/config/project-policy/project-policy.js';
 import { writeCachedConfig } from '#system/config/verify-config-files/config-cache.js';
 import { checkResultFromDiagnostics, failedCheckResult } from '../check-result.js';
 import type { ToolRunner } from '../execute-verify.js';
@@ -12,6 +13,7 @@ export type TestDuplicateOptions = {
   run: ToolRunner;
   ignorePatterns: readonly string[];
   duplicateIgnores?: readonly string[];
+  duplicates?: FallowDuplicatesPolicy;
 };
 
 export async function checkTestDuplicates(
@@ -25,9 +27,11 @@ export async function checkTestDuplicates(
     production: false,
     duplicates: {
       ignoreDefaults: false,
+      ...options.duplicates,
       ignore: [
         '**/.quality-fixtures/**',
         '**/tests/fixtures/**',
+        ...(options.duplicates?.ignore ?? []),
         ...(options.duplicateIgnores ?? []),
       ],
       normalization: {
@@ -37,8 +41,10 @@ export async function checkTestDuplicates(
       },
     },
   };
-  const path = await writeCachedConfig(verifyDupesFallowConfigPathForProject(root), config, () =>
-    JSON.stringify(config),
+  const path = await writeCachedConfig(
+    verifyNormalizedTestDupesFallowConfigPathForProject(root),
+    config,
+    () => JSON.stringify(config),
   );
   const raw = await options.run(
     fallowToolRun(root, path, ['--only', 'dupes', '--no-cache'], 'json'),
@@ -49,7 +55,7 @@ export async function checkTestDuplicates(
     const groups = [];
     for (const group of output.dupes.clone_groups) {
       const instances = group.instances.filter(({ file }) => isTestFilePath(file, directories));
-      if (instances.length < 2) continue;
+      if (instances.length < (options.duplicates?.minOccurrences ?? 2)) continue;
       // The ordinary pass can already report exact matches and similar function bodies.
       const covered = previous.clone_groups.some((prior) =>
         instances.every((item) =>

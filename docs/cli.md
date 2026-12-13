@@ -6,11 +6,15 @@ Use the installed executable. The examples assume its directory is on PATH.
 
 Run `aqg install` before the first verification. For an isolated CI job, set `AGENT_QUALITY_GATE_HOME` and run `aqg extract "$AGENT_QUALITY_GATE_HOME/install"`. This installs the analyzers without configuring editor integrations. The first download requires network access. Use an empty directory or an existing AQG installation.
 
-Run `aqg init --dry-run` at the project root. AQG checks common entry filenames and direct dependencies for Next.js, Jest, Vitest and Playwright. It leaves the optional scenario analyzer disabled. Database presets require manual selection. Specify other paths with `aqg init --entry src/api.ts src/worker.ts`.
+Run `aqg init --dry-run` in the project directory. In a Git checkout, AQG uses the main checkout as `root` and the current subdirectory as `scope`. Run the same command in a linked worktree to register the project for all checkouts. Entry paths are relative to the project directory.
+
+AQG checks common entry filenames and direct dependencies for Next.js, Jest, Vitest and Playwright. It detects a Vite module script declared in `index.html`. If no common entry exists, it looks for a single Nest module in the current package up to two directories deep. If it detects an entry for the current project, it also checks for one nested Vite app. Use `aqg init --entry src/api.ts src/worker.ts` to specify the full entry list. The scenario and database presets require manual selection.
 
 Review the proposed project. Run `aqg init` to confirm it or use `--yes` for unattended registration. AQG preserves existing projects and comments in a standard YAML block list. It refuses to register an existing project twice. The first verification can report required dependencies or managed files. Registration persists if verification fails. Check [verification side effects](verification.md) before you start.
 
 Run `aqg doctor` to inspect the resolved root, active presets, tool versions, local integration configuration markers and the latest run. A marker indicates a configuration entry. It cannot confirm that a running editor loaded it.
+
+If configuration validation fails, `aqg doctor` reports the YAML field path and the reason. AQG also records these details in `aqg-internal-failure.log` in the AQG home directory. Verification gives agents a general configuration error.
 
 ## Results
 

@@ -37,6 +37,10 @@ export function verifyDupesFallowConfigPathForProject(projectRoot: string): stri
   return fallowCachePath(projectRoot, 'verify-dupes.json');
 }
 
+export function verifyNormalizedTestDupesFallowConfigPathForProject(projectRoot: string): string {
+  return fallowCachePath(projectRoot, 'verify-test-dupes.json');
+}
+
 /**
  * Fallow extraction cache (`cache.dir`) for the first verify launch
  * (`check + health`, `--skip dupes`).

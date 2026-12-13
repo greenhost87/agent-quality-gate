@@ -2,9 +2,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'bun:test';
 import { resolvePresetContract } from 'agent-quality-gate/shared/verify';
 import { preflight } from 'agent-quality-gate/internal/presets/playwright/check.ts';
+import { parsePresetConfig } from 'agent-quality-gate/internal/presets/playwright/gate-config.ts';
 
 const fixtures = join(import.meta.dir, '../../.quality-fixtures/preflight');
-
 describe('playwright preset contract', () => {
   it('accepts playwright as a builtin independent preset', async () => {
     const contract = await resolvePresetContract(['playwright']);
@@ -41,4 +41,11 @@ describe('playwright preset contract', () => {
       ],
     });
   });
+
+  it.each(['', '../config.ts', 'web/../config.ts', '/config.ts', 'C:\\config.ts', 'C:config.ts'])(
+    'rejects unsafe configPath %j',
+    (configPath) => {
+      expect(parsePresetConfig({ configPath })).toBeUndefined();
+    },
+  );
 });
