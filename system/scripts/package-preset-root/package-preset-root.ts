@@ -53,16 +53,6 @@ async function readManifest(
   }
 }
 
-export async function copyOptionalPresetReadme(
-  sourceRoot: string,
-  destinationRoot: string,
-): Promise<void> {
-  const readmeSource = join(sourceRoot, 'README.md');
-  if (existsSync(readmeSource)) {
-    await cp(readmeSource, join(destinationRoot, 'README.md'));
-  }
-}
-
 function packageOptionalTsBundle(
   sourceRoot: string,
   destinationRoot: string,
@@ -145,7 +135,6 @@ export async function packagePresetRoot(
     }
     await mkdir(destinationRoot, { recursive: true });
     await cp(packagedAssetsDirectory(), join(destinationRoot, 'configs'), { recursive: true });
-    await copyOptionalPresetReadme(sourceRoot, destinationRoot);
     const payloadSource = join(sourceRoot, 'payload');
     if (existsSync(payloadSource)) {
       await cp(payloadSource, join(destinationRoot, 'payload'), { recursive: true });

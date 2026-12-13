@@ -109,7 +109,9 @@ bun ./system/install/cli.ts local   # verify, test, integration, build, then ins
 bun ./system/install/cli.ts         # download latest release + wire
 ```
 
-Pi and Bun library consumers can use `agent-quality-gate-<version>.tgz`. Run the matching standalone `aqg install` to prepare the tools in the same AQG home. The `local` and `preset` subcommands belong to the source-checkout CLI.
+Run `aqg install --pi` to connect Pi. To use AQG as a Bun library, run `aqg extract <directory>` with the standalone executable. This unpacks the package and installs the required tools without configuring editor integrations.
+
+The `local` and `preset` subcommands belong to the source-checkout CLI.
 
 Harness selection:
 
