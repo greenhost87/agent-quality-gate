@@ -7,6 +7,21 @@
       "source": "payload/system/database/connection.ts"
     },
     {
+      "destination": "system/database/driver.ts",
+      "source": "payload/system/database/driver.ts",
+      "drivers": ["bun-sql"]
+    },
+    {
+      "destination": "system/database/driver.ts",
+      "source": "payload/pg/driver.ts",
+      "drivers": ["pg"]
+    },
+    {
+      "destination": "system/database/driver.ts",
+      "source": "payload/postgres/driver.ts",
+      "drivers": ["postgres.js"]
+    },
+    {
       "destination": "system/database/migrate.ts",
       "source": "payload/system/database/migrate.ts"
     },
@@ -30,7 +45,20 @@
     {
       "destination": "database-examples.md",
       "source": "payload/database-examples.md",
-      "exampleOnly": true
+      "exampleOnly": true,
+      "drivers": ["bun-sql"]
+    },
+    {
+      "destination": "database-examples.md",
+      "source": "payload/pg/database-examples.md",
+      "exampleOnly": true,
+      "drivers": ["pg"]
+    },
+    {
+      "destination": "database-examples.md",
+      "source": "payload/postgres/database-examples.md",
+      "exampleOnly": true,
+      "drivers": ["postgres.js"]
     }
   ],
   "dependencies": [
@@ -43,6 +71,24 @@
       "name": "testcontainers",
       "version": "12.0.4",
       "section": "devDependencies"
+    },
+    {
+      "name": "pg",
+      "version": "8.16.0",
+      "section": "dependencies",
+      "drivers": ["pg"]
+    },
+    {
+      "name": "@types/pg",
+      "version": "8.15.0",
+      "section": "devDependencies",
+      "drivers": ["pg"]
+    },
+    {
+      "name": "postgres",
+      "version": "3.4.7",
+      "section": "dependencies",
+      "drivers": ["postgres.js"]
     }
   ],
   "ignoreScripts": ["ssh2", "cpu-features"],
@@ -54,8 +100,14 @@
       }
     ],
     "rules": {
-      "database/dao-boundaries": { "severity": "error", "phase": "boundaries" },
-      "database/test-database-boundaries": { "severity": "error", "phase": "boundaries" }
+      "database/dao-boundaries": {
+        "severity": "error",
+        "phase": "boundaries"
+      },
+      "database/test-database-boundaries": {
+        "severity": "error",
+        "phase": "boundaries"
+      }
     }
   }
 }

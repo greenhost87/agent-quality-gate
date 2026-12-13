@@ -18,9 +18,12 @@
 # Each option can also be set in projectDefaults.
 #
 # presets: shipped names from presets/*/manifest.json
-#   (baseline is the default; optional: bun-parse, config, database, database-sqlite, jest, nextjs, playwright, playwright-scenarios, layout, n8n-lints)
+#   (baseline is the default; optional: bun-parse, config, database, jest, nextjs, playwright, playwright-scenarios, layout, n8n-lints)
 # and home-installed names from $AGENT_QUALITY_GATE_HOME/presets/<name>/.
 #
+# database: { engine: postgres, driver: bun-sql } is the database default.
+# Other PostgreSQL drivers are pg and postgres.js.
+# Use database: { engine: sqlite } for bun-sqlite. The database-sqlite key is deprecated.
 # Set presets.playwright-scenarios.enabled to false to disable inherited scenario checks.
 # Install optional presets (for example from aqg-presets) with:
 #   bun ./system/install/cli.ts preset /absolute/path/to/preset-root

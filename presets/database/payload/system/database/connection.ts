@@ -1,4 +1,5 @@
-import { SQL } from 'bun';
+import { createClient, closeClient, driverName } from '@/system/database/driver';
+
 import * as v from 'valibot';
 import {
   getPositiveIntegerEnv,
@@ -6,8 +7,12 @@ import {
   isNodeEnvironment,
 } from '@/system/config/environment';
 
+type Client = ReturnType<typeof createClient>;
+
 // Process-global registry key only — not a package name or import path.
-const SHARED_DATABASE_CONNECTION_STATE_KEY = Symbol.for('system.database.connection-state.v2');
+const SHARED_DATABASE_CONNECTION_STATE_KEY = Symbol.for(
+  'system.database.connection-state.v3.' + driverName,
+);
 
 const ActiveConnectionSchema = v.object({
   client: v.unknown(),
@@ -22,7 +27,7 @@ const SharedDatabaseConnectionStateSchema = v.object({
 });
 
 function createSharedDatabaseConnectionState(): {
-  active: { client: SQL; url: string; poolSize: number } | null;
+  active: { client: Client; url: string; poolSize: number } | null;
   retiring: Set<Promise<void>>;
   generation: number;
 } {
@@ -61,9 +66,9 @@ function getSharedDatabaseConnectionState(): ReturnType<
 
 function retireDatabaseClient(
   state: ReturnType<typeof createSharedDatabaseConnectionState>,
-  client: SQL,
+  client: Client,
 ): void {
-  const closing = client.close();
+  const closing = closeClient(client);
   state.retiring.add(closing);
   void closing.then(
     () => {
@@ -77,7 +82,7 @@ function resolveDatabasePoolSize(): number {
   return getPositiveIntegerEnv('DATABASE_POOL_SIZE') ?? (isNodeEnvironment('test') ? 1 : 5);
 }
 
-function resolveDatabase(): SQL {
+function resolveDatabase(): Client {
   const state = getSharedDatabaseConnectionState();
   const url = getRequiredEnv('DATABASE_URL');
   const poolSize = resolveDatabasePoolSize();
@@ -91,25 +96,22 @@ function resolveDatabase(): SQL {
     retireDatabaseClient(state, previous.client);
   }
 
-  const client = new SQL({
-    url,
-    max: poolSize,
-  });
+  const client = createClient(url, poolSize);
   state.generation += 1;
   state.active = { client, url, poolSize };
   return client;
 }
 
-// A callable SQL instance is required as the Proxy target. The target is never queried;
-// every operation resolves the managed active client through the traps below.
-const lazySqlTarget = new SQL({
-  url: 'postgres://127.0.0.1:1/agent_quality_gate_lazy_proxy_target',
-  max: 1,
-});
+// The proxy target never connects. Only the active client receives operations.
+const lazySqlTarget = createClient(
+  'postgres://127.0.0.1:1/agent_quality_gate_lazy_proxy_target',
+  1,
+);
 
 export const sql = new Proxy(lazySqlTarget, {
   apply(_target, _thisArg, argumentsList) {
     const client = resolveDatabase();
+    if (typeof client !== 'function') throw new TypeError('This driver requires sql.query()');
     const result: unknown = Reflect.apply(client, client, argumentsList);
     return result;
   },
@@ -140,7 +142,7 @@ export async function closeDatabase(): Promise<void> {
     const active = state.active;
     state.active = null;
     state.generation += 1;
-    closings.push(active.client.close());
+    closings.push(closeClient(active.client));
   }
 
   const results = await Promise.allSettled(closings);

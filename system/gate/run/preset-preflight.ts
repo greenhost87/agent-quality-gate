@@ -4,16 +4,12 @@ import type { PresetPolicy } from '#system/config/project-policy/project-policy.
 import type { EphemeralProjectConfigPaths } from './ephemeral-project-configs.js';
 import { readOxlintConfig } from '#system/config/verify-config-files/verify-config-files.js';
 import { packagedAssetsDirectory } from '#system/config/packaged-assets/packaged-assets.js';
-import {
-  isResolvablePresetName,
-  resolvePresetContract,
-  type BaselinePreset,
-} from '#system/presets/preset-catalog.js';
+import { isResolvablePresetName, type BaselinePreset } from '#system/presets/preset-catalog.js';
 import { runActivePresetPreflights } from '#system/presets/load-preset-check.js';
 import {
   applyPresetGateConfig,
   applyPresetManagedFileConfig,
-  validatePresetOptions,
+  resolveConfiguredPresetContract,
 } from '#system/presets/load-preset-gate-config.js';
 import type {
   ActivatedPreset,
@@ -52,7 +48,7 @@ const DATABASE_MANAGED_FILES_HINT = `${DATABASE_MANAGED_FILES_HINT_EXAMPLES}\n${
 
 async function verifyPresetProjectPreconditions(
   projectRoot: string,
-  contract: Awaited<ReturnType<typeof resolvePresetContract>>,
+  contract: ResolvedPresetContract,
   presetConfig: Readonly<Record<string, object>>,
 ): Promise<VerifyResult | undefined> {
   const packageJson = await readProjectPackageJson(projectRoot);
@@ -121,9 +117,13 @@ export async function preparePresetChecks(
   }
   let contract;
   try {
-    const resolvedContract = await resolvePresetContract(presetNames, baselinePreset);
-    const configError = await validatePresetOptions(resolvedContract.activated, presetConfig);
-    if (configError) return opaqueCheckResult(2, configError);
+    const resolved = await resolveConfiguredPresetContract(
+      presetNames,
+      baselinePreset,
+      presetConfig,
+    );
+    if (resolved.configError !== undefined) return opaqueCheckResult(2, resolved.configError);
+    const resolvedContract = resolved.contract;
     contract = {
       ...resolvedContract,
       files: await applyPresetManagedFileConfig(

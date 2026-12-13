@@ -1,7 +1,13 @@
 import { readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { SQL, file } from 'bun';
+import { file } from 'bun';
+import * as v from 'valibot';
+import { withSession } from '@/system/database/driver';
 import { getRequiredEnv, isNodeEnvironment } from '@/system/config/environment';
+
+// Only migrations and template administration need a driver-independent session.
+export type Query = (text: string, values?: string[]) => Promise<unknown>;
+export type SessionTask = (query: Query) => Promise<void>;
 
 type MigrationLedger = 'pgmigrations' | 'schema_migrations';
 
@@ -17,27 +23,30 @@ async function listSqlMigrationFiles(directory: string): Promise<string[]> {
     .sort((left, right) => left.localeCompare(right));
 }
 
-async function publicRelationExists(client: SQL, relation: string): Promise<boolean> {
-  const rows = await client<{ exists: boolean }[]>`
+async function publicRelationExists(query: Query, relation: string): Promise<boolean> {
+  const rows = await query(
+    `
     SELECT EXISTS (
       SELECT 1
       FROM pg_catalog.pg_class AS class
       INNER JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = class.relnamespace
       WHERE
         namespace.nspname = 'public'
-        AND class.relname = ${relation}
+        AND class.relname = $1
         AND class.relkind = 'r'
     ) AS exists
-  `;
-  return rows.at(0)?.exists ?? false;
+  `,
+    [relation],
+  );
+  return v.parse(v.array(v.object({ exists: v.boolean() })), rows).at(0)?.exists ?? false;
 }
 
-async function resolveMigrationLedger(client: SQL): Promise<MigrationLedger> {
-  if (await publicRelationExists(client, 'pgmigrations')) {
+async function resolveMigrationLedger(query: Query): Promise<MigrationLedger> {
+  if (await publicRelationExists(query, 'pgmigrations')) {
     return 'pgmigrations';
   }
 
-  await client.unsafe(`
+  await query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       id serial4 NOT NULL,
       "name" varchar(255) NOT NULL,
@@ -52,26 +61,29 @@ async function resolveMigrationLedger(client: SQL): Promise<MigrationLedger> {
 }
 
 async function listAppliedMigrationNames(
-  client: SQL,
+  query: Query,
   ledger: MigrationLedger,
 ): Promise<Set<string>> {
-  const appliedRows =
-    ledger === 'pgmigrations'
-      ? await client<{ name: string }[]>`SELECT name FROM pgmigrations`
-      : await client<{ name: string }[]>`SELECT name FROM schema_migrations`;
-  return new Set(appliedRows.map((row) => migrationIdentity(row.name)));
+  const rows = await query(`SELECT name FROM ${ledger}`);
+  const applied = v.parse(v.array(v.object({ name: v.string() })), rows);
+  return new Set(applied.map((row) => migrationIdentity(row.name)));
 }
 
-async function recordAppliedMigration(
-  tx: SQL,
+async function applyMigration(
+  query: Query,
   ledger: MigrationLedger,
   fileName: string,
-): Promise<void> {
-  if (ledger === 'pgmigrations') {
-    await tx`INSERT INTO pgmigrations (name, run_on) VALUES (${fileName}, NOW())`;
-    return;
+  sqlText: string,
+) {
+  await query('BEGIN');
+  try {
+    await query(sqlText);
+    await query(`INSERT INTO ${ledger} (name, run_on) VALUES ($1, NOW())`, [fileName]);
+    await query('COMMIT');
+  } catch (error) {
+    await query('ROLLBACK');
+    throw error;
   }
-  await tx`INSERT INTO schema_migrations (name, run_on) VALUES (${fileName}, NOW())`;
 }
 
 export async function runDatabaseMigrations(dir = 'migrations'): Promise<void> {
@@ -83,27 +95,25 @@ export async function runDatabaseMigrations(dir = 'migrations'): Promise<void> {
     throw new Error(`Migrations directory not found at: ${migrationsDirectory}`);
   }
 
-  await using client = new SQL(getRequiredEnv('DATABASE_URL'));
-  const ledger = await resolveMigrationLedger(client);
-  const applied = await listAppliedMigrationNames(client, ledger);
-  const log = isNodeEnvironment('test')
-    ? () => {}
-    : (message: string) => {
-        console.log('%s', message);
-      };
+  await withSession(getRequiredEnv('DATABASE_URL'), async (query) => {
+    const ledger = await resolveMigrationLedger(query);
+    const applied = await listAppliedMigrationNames(query, ledger);
+    const log = isNodeEnvironment('test')
+      ? () => {}
+      : (message: string) => {
+          console.log('%s', message);
+        };
 
-  for (const fileName of files) {
-    if (applied.has(migrationIdentity(fileName))) {
-      continue;
+    for (const fileName of files) {
+      if (applied.has(migrationIdentity(fileName))) {
+        continue;
+      }
+
+      const sqlText = await file(join(migrationsDirectory, fileName)).text();
+      await applyMigration(query, ledger, fileName, sqlText);
+      log(`applied ${fileName}`);
     }
-
-    const sqlText = await file(join(migrationsDirectory, fileName)).text();
-    await client.begin(async (tx) => {
-      await tx.unsafe(sqlText).simple();
-      await recordAppliedMigration(tx, ledger, fileName);
-    });
-    log(`applied ${fileName}`);
-  }
+  });
 }
 
 if (import.meta.main) {

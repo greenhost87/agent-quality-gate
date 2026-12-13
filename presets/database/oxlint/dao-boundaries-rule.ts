@@ -1,3 +1,4 @@
+import * as v from 'valibot';
 import { defineRule, type Context, type ESTree } from '@oxlint/plugins';
 
 import type { DaoScanFlags } from './dao-boundaries.ts';
@@ -42,6 +43,8 @@ import {
 } from './dao-boundaries-shared.ts';
 import { isAstNode } from 'agent-quality-gate/shared/oxlint';
 
+const driverOptions = v.object({ driver: v.string() });
+
 function buildDaoScanFlags(context: Context): DaoScanFlags {
   const filename = normalizedFilename(context);
   const relativePath = projectPath(context);
@@ -81,7 +84,15 @@ function mayHaveNestedImports(program: ESTree.Program): boolean {
 export const daoBoundaries = defineRule({
   meta: {
     type: 'problem',
-    schema: [],
+    schema: [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          driver: { enum: ['bun-sql', 'pg', 'postgres.js'] },
+        },
+      },
+    ],
     messages: {
       dao: 'DAO implementation modules must not import other DAO implementation modules.',
       connection:
@@ -103,6 +114,9 @@ export const daoBoundaries = defineRule({
         'Do not create database result-helper modules. Inline rows[0] ?? null in the DAO; for mutation not-found checks, use RETURNING and rows.length.',
       sqlCountMetadata:
         'Do not rely on Bun SQL count metadata. Add RETURNING to the mutation and inspect the returned rows.',
+      privateDriver:
+        'Use the managed connection. Only the connection, migration runner and test setup can import the managed driver.',
+      unsafePostgres: 'Use postgres.js tagged templates and SQL fragments instead of sql.unsafe.',
       unsafeSql:
         'Do not use Bun SQL unsafe outside managed database infrastructure. Use tagged templates and SQL fragments.',
       moduleScopeSql:
@@ -116,6 +130,7 @@ export const daoBoundaries = defineRule({
     },
   },
   createOnce(context) {
+    let driver = 'bun-sql';
     let flags: DaoScanFlags = {
       isDatabaseFile: false,
       isConnectionFile: false,
@@ -147,13 +162,7 @@ export const daoBoundaries = defineRule({
       const databaseAccessIsInvalid =
         Boolean(databaseAccessSpecifier) && !flags.isProductionDaoImplementation;
 
-      reportDatabaseDriverImport(
-        context,
-        node,
-        source,
-        flags.isDatabaseFile,
-        flags.isTestDatabaseSetup,
-      );
+      reportDatabaseDriverImport(context, node, source, flags);
       reportInvalidImportSpecifier(
         context,
         databaseAccessSpecifier,
@@ -207,7 +216,11 @@ export const daoBoundaries = defineRule({
         broadScan = flags.isDatabaseFile || sourceMayContainDaoViolation(source);
         // Escapes can hide module paths and imported identifiers from text checks.
         const mayUseDao = source.includes('.dao') || source.includes('\\');
-        if (!broadScan && !mayUseDao && !/pg|database\/connection|sql|getDatabase/u.test(source)) {
+        if (
+          !broadScan &&
+          !mayUseDao &&
+          !/pg|postgres|database\/(?:connection|driver)|sql|getDatabase/u.test(source)
+        ) {
           return false;
         }
         const program = context.sourceCode.ast;
@@ -219,7 +232,11 @@ export const daoBoundaries = defineRule({
           }
           return false;
         }
-        if (broadScan) sqlLocalNames = collectSqlLocalNames(program);
+        if (broadScan) {
+          sqlLocalNames = collectSqlLocalNames(program);
+          const options = context.options[0];
+          driver = v.is(driverOptions, options) ? options.driver : 'bun-sql';
+        }
         return undefined;
       },
       Identifier(node) {
@@ -288,7 +305,10 @@ export const daoBoundaries = defineRule({
           !flags.isTestDatabaseSetup &&
           isUnsafeSqlMember(node, sqlLocalNames)
         ) {
-          context.report({ node, messageId: 'unsafeSql' });
+          context.report({
+            node,
+            messageId: driver === 'postgres.js' ? 'unsafePostgres' : 'unsafeSql',
+          });
         }
       },
       NewExpression(node) {
@@ -306,6 +326,7 @@ export const daoBoundaries = defineRule({
           flags.isDatabaseFile &&
           !flags.isConnectionFile &&
           !flags.isManagedMigrate &&
+          driver === 'bun-sql' &&
           sqlResultUsesCountMetadata(node)
         ) {
           context.report({ node, messageId: 'sqlCountMetadata' });

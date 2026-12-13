@@ -9,15 +9,18 @@
     "lint": "oxlint --deny-warnings --config oxlint.json .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "bun ../../system/scripts/self-test/run-preset-tests.ts tests/system",
-    "test:integration": "bun payload/tests/setup/testDatabase.bootstrap.ts bun test --parallel --timeout 120000 tests/*.integration.test.ts tests/system/test-database-bootstrap-lazy.test.ts",
+    "test:integration": "bun payload/tests/setup/testDatabase.bootstrap.ts bun test --parallel --timeout 120000 tests/*.integration.test.ts tests/system/test-database-bootstrap-lazy.test.ts && bun test --timeout 120000 tests/drivers/postgres-drivers.integration.test.ts",
     "verify": "bun run examples:md && bun run lint && bun run typecheck"
   },
   "dependencies": {
+    "pg": "8.23.1",
+    "postgres": "4.3.0",
     "valibot": "1.6.0"
   },
   "devDependencies": {
     "@testcontainers/postgresql": "12.2.2",
     "@types/bun": "1.4.5",
+    "@types/pg": "8.23.1",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
     "testcontainers": "12.2.2",

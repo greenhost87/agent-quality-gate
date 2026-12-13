@@ -1,3 +1,4 @@
+import { databaseSelection } from '#system/presets/database/database-selection.js';
 import * as v from 'valibot';
 
 import type { GlobalProject } from '#system/config/global-config/global-config.js';
@@ -133,7 +134,9 @@ function parsingRules(project: GlobalProject): string[] {
 
 function databaseRules(project: GlobalProject): string[] {
   if (!presetActive(project, 'database') && !presetActive(project, 'database-sqlite')) return [];
-  if (presetActive(project, 'database-sqlite')) {
+  const name = presetActive(project, 'database-sqlite') ? 'database-sqlite' : 'database';
+  const { driver } = databaseSelection(name, project.presetConfig);
+  if (driver === 'bun-sqlite') {
     return [
       '- Keep SQLite access behind the managed database connection and domain DAO boundaries.',
       '- Build queries inside DAO operations. Existing migrations are immutable; add a new ordered migration for schema changes.',
@@ -142,7 +145,9 @@ function databaseRules(project: GlobalProject): string[] {
   }
   return [
     '- Put PostgreSQL operations in `system/database/<domain>/<name>.dao.ts`. Export directly declared named functions; no DAO classes, object bags, default exports, aliases, re-exports, or cross-DAO imports.',
-    '- Build SQL inside DAO functions using the managed lazy `sql` surface. Do not wrap the client, use `sql.unsafe`, or pass/store/aggregate DAO operations.',
+    driver === 'pg'
+      ? '- Use the managed pg Pool through `sql.query(text, values)` inside DAO functions. Use one checked-out client per transaction. Always release it.'
+      : '- Build SQL inside DAO functions using the managed lazy `sql` surface. Do not wrap the client, use `sql.unsafe`, or pass/store/aggregate DAO operations.',
     '- Handle query results and empty-list semantics at the query site. Existing migrations are immutable; add a new ordered SQL migration for schema changes.',
     '- Database tests use the managed isolated database hook and production-reachable DAOs. Do not expose raw infrastructure or expand production API solely for tests.',
   ];

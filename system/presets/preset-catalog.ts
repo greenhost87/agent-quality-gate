@@ -1,3 +1,4 @@
+import { DatabaseConfigError, databaseSelection } from './database/database-selection.js';
 import * as v from 'valibot';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -163,7 +164,7 @@ async function activatePresets(
 function assertCompatibleDatabaseDrivers(activated: readonly ActivatedPreset[]): void {
   const activatedNames = new Set(activated.map((preset) => preset.name));
   if (activatedNames.has('database') && activatedNames.has('database-sqlite')) {
-    throw new Error(
+    throw new DatabaseConfigError(
       'presets "database" and "database-sqlite" are mutually exclusive database drivers',
     );
   }
@@ -180,7 +181,6 @@ function mergeFallowContributions(
 }
 
 function collectPresetContributions(activated: readonly LoadedPreset[]): ResolvedPresetContract {
-  assertCompatibleDatabaseDrivers(activated);
   const files: ResolvedManagedFile[] = [];
   const dependencies: PresetProjectDependency[] = [];
   const ignoreScripts: string[] = [];
@@ -248,6 +248,7 @@ function collectPresetContributions(activated: readonly LoadedPreset[]): Resolve
 export async function resolvePresetContract(
   references: readonly string[],
   baselinePreset: BaselinePreset = BASELINE_PRESET_NAME,
+  presetConfig: Readonly<Record<string, object>> = {},
 ): Promise<ResolvedPresetContract> {
   if (baselinePreset !== false && !isPresetName(baselinePreset)) {
     throw new Error('baselinePreset must be false or a preset name');
@@ -258,5 +259,24 @@ export async function resolvePresetContract(
   ]);
   const requested = await Promise.all([...names].map(resolvePresetReference));
   const activated = await activatePresets(requested, baselinePreset);
-  return collectPresetContributions(activated);
+  assertCompatibleDatabaseDrivers(activated);
+  const selected = await Promise.all(
+    activated.map(async (preset) => {
+      if (preset.name !== 'database' && preset.name !== 'database-sqlite') return preset;
+      const selection = databaseSelection(preset.name, presetConfig);
+      if (selection.preset !== preset.name) return resolvePresetReference(selection.preset);
+      const matches = (entry: { drivers?: string[] }) =>
+        entry.drivers === undefined || entry.drivers.includes(selection.driver);
+      const { manifest } = preset;
+      return {
+        ...preset,
+        manifest: {
+          ...manifest,
+          files: manifest.files.filter(matches),
+          dependencies: manifest.dependencies.filter(matches),
+        },
+      };
+    }),
+  );
+  return collectPresetContributions(selected);
 }

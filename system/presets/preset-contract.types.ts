@@ -6,6 +6,7 @@ export const PRESET_DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies'] as
 export type PresetDependencySection = (typeof PRESET_DEPENDENCY_SECTIONS)[number];
 
 export type PresetProjectDependency = {
+  drivers?: string[];
   name: string;
   version: string;
   compatibleVersions?: string[];
@@ -20,6 +21,7 @@ export type PresetOxlintOverride = {
 };
 
 export type PresetManagedFile = {
+  drivers?: string[];
   destination: string;
   source: string;
   contentHash?: string;

@@ -1,3 +1,5 @@
+import { resolvePresetContract, type BaselinePreset } from './preset-catalog.js';
+import { DatabaseConfigError } from './database/database-selection.js';
 import { presetModuleLoader } from './modules/load-preset-module.js';
 import * as v from 'valibot';
 
@@ -8,6 +10,7 @@ import type {
   ActivatedPreset,
   PresetOxlintOverride,
   ResolvedManagedFile,
+  ResolvedPresetContract,
 } from './preset-contract.types.js';
 
 import type { OxlintRuleSetting } from './write-oxlint-config.js';
@@ -72,7 +75,12 @@ export async function collectPresetDiagnosticHints(
 
 export function toPresetConfigBag(presetConfig: Readonly<Record<string, object>>): PresetConfigBag {
   const parsed = v.safeParse(PresetConfigBagSchema, presetConfig);
-  return parsed.success ? parsed.output : {};
+  if (!parsed.success) return {};
+  const bag = parsed.output;
+  if (bag.database?.engine === 'sqlite' && !bag['database-sqlite']) {
+    bag['database-sqlite'] = bag.database;
+  }
+  return bag;
 }
 
 export async function loadParsedPresetConfig(
@@ -91,7 +99,26 @@ export async function loadParsedPresetConfig(
   }
 }
 
-export async function validatePresetOptions(
+export async function resolveConfiguredPresetContract(
+  names: readonly string[],
+  baseline: BaselinePreset | undefined,
+  config: Readonly<Record<string, object>>,
+): Promise<
+  | { contract: ResolvedPresetContract; configError: undefined }
+  | { contract?: ResolvedPresetContract; configError: string }
+> {
+  try {
+    const contract = await resolvePresetContract(names, baseline, config);
+    const configError = await validatePresetOptions(contract.activated, config);
+    if (configError !== undefined) return { contract, configError };
+    return { contract, configError: undefined };
+  } catch (error) {
+    if (error instanceof DatabaseConfigError) return { configError: error.message };
+    throw error;
+  }
+}
+
+async function validatePresetOptions(
   activated: readonly ActivatedPreset[],
   presetConfig: Readonly<Record<string, object>>,
 ): Promise<string | undefined> {
