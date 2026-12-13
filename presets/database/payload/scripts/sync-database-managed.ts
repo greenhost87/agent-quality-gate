@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 // Guarded by `presets/database/tests/sync-database-managed.test.ts`.
 const MANAGED_FILES: readonly ManagedEntry[] = [
   { preset: 'config', destination: 'system/config/environment.ts' },
+  { preset: 'database', destination: 'system/database/driver.ts' },
   { preset: 'database', destination: 'system/database/connection.ts' },
   { preset: 'database', destination: 'system/database/migrate.ts' },
   { preset: 'database', destination: 'tests/setup/testDatabase.ts' },

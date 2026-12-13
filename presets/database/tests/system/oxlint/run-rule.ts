@@ -8,6 +8,7 @@ export async function runRule(
   fixture: string,
   entry: string,
   rule: 'database/dao-boundaries' | 'database/test-database-boundaries',
+  driver?: string,
 ) {
   return run(
     fixture,
@@ -24,6 +25,8 @@ export async function runRule(
             ],
           },
         ]
-      : [],
+      : driver
+        ? [{ driver }]
+        : [],
   );
 }

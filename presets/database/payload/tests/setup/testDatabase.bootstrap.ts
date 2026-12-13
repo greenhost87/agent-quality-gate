@@ -1,9 +1,10 @@
 import { join } from 'node:path';
-import { SQL, file, spawn } from 'bun';
+import { file, spawn } from 'bun';
+import { withSession } from '@/system/database/driver';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Wait } from 'testcontainers';
 import { createEnv, getOptionalEnv, getRequiredEnv, setEnv } from '@/system/config/environment';
-import { runDatabaseMigrations } from '@/system/database/migrate';
+import { runDatabaseMigrations, type Query } from '@/system/database/migrate';
 
 const TERMINATE_DATABASE_CONNECTIONS_SQL = await file(
   join(import.meta.dir, 'fixtures/terminate-database-connections.sql'),
@@ -42,35 +43,30 @@ function quoteIdentifier(identifier: string): string {
   return `"${identifier.replaceAll('"', '""')}"`;
 }
 
-async function withAdminClient(callback: (client: SQL) => Promise<void>): Promise<void> {
-  await using client = new SQL(connectionUri('postgres'));
-  await callback(client);
+async function terminateDatabaseConnections(query: Query, databaseName: string): Promise<void> {
+  await query(TERMINATE_DATABASE_CONNECTIONS_SQL, [databaseName]);
 }
 
-async function terminateDatabaseConnections(client: SQL, databaseName: string): Promise<void> {
-  await client.unsafe(TERMINATE_DATABASE_CONNECTIONS_SQL, [databaseName]);
+async function dropDatabase(query: Query, databaseName: string): Promise<void> {
+  await query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
 }
 
-async function dropDatabase(client: SQL, databaseName: string): Promise<void> {
-  await client.unsafe(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
-}
-
-async function dropApplicationDatabaseWithClient(client: SQL): Promise<void> {
-  await terminateDatabaseConnections(client, APPLICATION_DATABASE_NAME);
-  await dropDatabase(client, APPLICATION_DATABASE_NAME);
+async function dropApplicationDatabaseWithSession(query: Query): Promise<void> {
+  await terminateDatabaseConnections(query, APPLICATION_DATABASE_NAME);
+  await dropDatabase(query, APPLICATION_DATABASE_NAME);
 }
 
 export async function recreateApplicationDatabaseFromTemplate(): Promise<void> {
-  await withAdminClient(async (client) => {
-    await dropApplicationDatabaseWithClient(client);
-    await client.unsafe(
+  await withSession(connectionUri('postgres'), async (query) => {
+    await dropApplicationDatabaseWithSession(query);
+    await query(
       `CREATE DATABASE ${quoteIdentifier(APPLICATION_DATABASE_NAME)} TEMPLATE ${quoteIdentifier(TEST_DATABASE.templateName)} STRATEGY = FILE_COPY`,
     );
   });
 }
 
 export async function dropApplicationDatabase(): Promise<void> {
-  await withAdminClient(dropApplicationDatabaseWithClient);
+  await withSession(connectionUri('postgres'), dropApplicationDatabaseWithSession);
 }
 
 export async function ensureWorkerApplicationDatabase(): Promise<void> {

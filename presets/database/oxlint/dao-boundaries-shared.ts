@@ -1,3 +1,4 @@
+import type { DaoScanFlags } from './dao-boundaries.ts';
 import type { Context, ESTree } from '@oxlint/plugins';
 
 import type { AstParentOf } from 'agent-quality-gate/shared/oxlint';
@@ -346,10 +347,16 @@ export function reportDatabaseDriverImport(
   context: Context,
   node: ESTree.ImportDeclaration,
   source: string | null,
-  isDatabaseFile: boolean,
-  isTestDatabaseSetup: boolean,
+  flags: DaoScanFlags,
 ): void {
-  if (source === 'pg' && !isDatabaseFile && !isTestDatabaseSetup) {
+  if (!source || flags.isTestDatabaseSetup) return;
+  const managedDriver =
+    /(?:^|\/)database\/driver(?:\.[cm]?[jt]s)?$/u.test(source) ||
+    (flags.isProductionDaoImplementation && /^\.\.\/driver(?:\.[cm]?[jt]s)?$/u.test(source));
+  if (managedDriver && !flags.isConnectionFile && !flags.isManagedMigrate) {
+    context.report({ node: node.source, messageId: 'privateDriver' });
+  }
+  if ((source === 'pg' || source === 'postgres') && !flags.isDatabaseFile) {
     context.report({ node: node.source, messageId: 'database' });
   }
 }

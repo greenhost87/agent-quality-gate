@@ -21,10 +21,11 @@ const configuredSetup = 'cli/src/tests/setup/testDatabase.ts';
 
 test('SQLite preflight refreshes and enforces the configured setup file', async () => {
   const projectRoot = await createProject({ dependencies: configDependencies });
-  const presets = ['database-sqlite'];
+  const presets = ['database'];
   const settings = {
     config: { environmentPath: 'cli/src/system/config/environment.ts' },
-    'database-sqlite': {
+    database: {
+      engine: 'sqlite',
       databaseDirectory: 'cli/src/platform/database',
       testDatabasePath: configuredSetup,
     },
@@ -44,7 +45,13 @@ test('SQLite preflight refreshes and enforces the configured setup file', async 
   expect(sync.stderr).toBe('');
   expect(sync.exitCode).toBe(0);
 
-  const prepared = await preparePresetChecks(projectRoot, presets, settings);
+  const prepared = await preparePresetChecks(projectRoot, ['database-sqlite'], {
+    config: settings.config,
+    'database-sqlite': {
+      databaseDirectory: settings.database.databaseDirectory,
+      testDatabasePath: configuredSetup,
+    },
+  });
   if ('exitCode' in prepared) {
     expect.unreachable(streamResultFromVerifyResult(prepared).stderr);
   }

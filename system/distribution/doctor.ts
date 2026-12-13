@@ -13,8 +13,7 @@ import { join } from 'node:path';
 import packageJson from '#package' with { type: 'json' };
 import { findProjectForCwd, type GlobalProject } from '../config/global-config/global-config.js';
 import { scopeError, selectedPackages } from '../config/linked-checkout/linked-checkout.js';
-import { validatePresetOptions } from '../presets/load-preset-gate-config.js';
-import { resolvePresetContract } from '../presets/preset-catalog.js';
+import { resolveConfiguredPresetContract } from '../presets/load-preset-gate-config.js';
 import { fallowExecutablePath, lintToolPath } from '../gate/run/verify-tool-run.js';
 import { runNodeProcess } from '../process/run-node-tool/run-node-tool.js';
 import { verificationConfig, output } from './verify-cli.js';
@@ -96,7 +95,12 @@ export async function inspectionPlan(project: GlobalProject) {
     project.testRunner === 'jest'
       ? [...project.presets, 'jest']
       : project.presets.filter((name) => name !== 'jest' || project.testRunner === undefined);
-  const { names, activated } = await resolvePresetContract(references, project.baselinePreset);
+  const { contract, configError } = await resolveConfiguredPresetContract(
+    references,
+    project.baselinePreset,
+    project.presetConfig,
+  );
+  const names = contract?.names ?? [];
   const tools = [
     { name: 'oxlint', path: lintToolPath('oxlint'), native: false },
     { name: 'tsrs', path: lintToolPath('tsrs'), native: true },
@@ -107,7 +111,7 @@ export async function inspectionPlan(project: GlobalProject) {
   return {
     names,
     tools,
-    configError: await validatePresetOptions(activated, project.presetConfig),
+    configError,
   };
 }
 

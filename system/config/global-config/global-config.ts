@@ -17,6 +17,7 @@ import {
 } from '../project-policy/project-policy.js';
 import { packagedGlobalConfigTemplatePath } from '../packaged-assets/packaged-assets.js';
 import { canonicalizePath, pathIsInside, selectDeepestRoot } from '#system/process/files/paths.js';
+import { sqliteAliasWarning } from '#system/presets/database/database-selection.js';
 import { isResolvablePresetName } from '#system/presets/preset-catalog.js';
 import { pathExists, readTextFile, writeTextFile } from '#system/process/files/files.js';
 import { collectPresetConflictWarnings } from './preset-conflict-warnings.ts';
@@ -100,6 +101,7 @@ function projectFromRaw(raw: ProjectRaw, root: string, entries: string[]): Globa
     ...(raw.lintOverrides === undefined ? {} : { lintOverrides: raw.lintOverrides }),
   };
   project.warnings = collectPresetConflictWarnings(project);
+  if (project.presets.includes('database-sqlite')) project.warnings.push(sqliteAliasWarning);
   return project;
 }
 

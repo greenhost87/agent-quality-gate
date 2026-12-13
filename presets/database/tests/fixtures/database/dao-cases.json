@@ -4,6 +4,7 @@
       "Import the database driver only from system/database or tests/setup/testDatabase.ts or tests/setup/testDatabase.bootstrap.ts."
     ],
     "entries": {
+      "postgres-import-outside": "system/orders/service.ts",
       "pg-import-outside": "system/orders/service.ts",
       "nested-pg-import": "system/orders/service.ts",
       "escaped-driver-import": "system/orders/service.ts",

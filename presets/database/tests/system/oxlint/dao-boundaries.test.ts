@@ -14,6 +14,18 @@ const casesSchema = v.array(
 );
 testRuleFixtures(runRule, rule, v.parse(casesSchema, daoCases));
 
+test('postgres.js rejects raw queries and direct driver access in DAOs', async () => {
+  const entry = 'system/database/orders/orders.dao.ts';
+  const raw = await runRule('dao-boundaries/invalid/sql-unsafe-dao', entry, rule, 'postgres.js');
+  expect(raw).toEqual([
+    'Use postgres.js tagged templates and SQL fragments instead of sql.unsafe.',
+  ]);
+  const bypass = await runRule('dao-boundaries/invalid/private-driver', entry, rule, 'postgres.js');
+  expect(bypass).toEqual([
+    'Use the managed connection. Only the connection, migration runner and test setup can import the managed driver.',
+  ]);
+});
+
 test('DAO boundaries reject module-scope sql usage in DAO implementations', async () => {
   const message =
     'Construct SQL queries and fragments inside DAO functions; do not use sql at module scope.';

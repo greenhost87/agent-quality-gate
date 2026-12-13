@@ -24,6 +24,7 @@ export function hintsForDiagnostics(diagnostics: readonly Diagnostic[]): CheckHi
 }
 
 const DatabaseConfigSchema = v.object({
+  driver: v.optional(v.picklist(['bun-sql', 'pg', 'postgres.js'])),
   infrastructureImports: v.optional(v.array(v.pipe(v.string(), v.minLength(1))), []),
 });
 
@@ -43,6 +44,9 @@ export function applyConfiguredRules(
 ): void {
   const parsed = parsePresetConfig(config);
   if (parsed !== undefined) {
+    if (parsed.driver !== undefined) {
+      applyConfiguredRule(rules, 'database/dao-boundaries', { driver: parsed.driver });
+    }
     applyConfiguredRule(rules, 'database/test-database-boundaries', {
       infrastructureImports: [...parsed.infrastructureImports],
     });

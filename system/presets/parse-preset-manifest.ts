@@ -15,6 +15,7 @@ const NonEmptyString = v.pipe(v.string(), v.minLength(1));
 const Sha256HexSchema = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u));
 
 const ManagedFileSchema = v.object({
+  drivers: v.optional(v.array(NonEmptyString)),
   destination: NonEmptyString,
   source: NonEmptyString,
   contentHash: v.optional(Sha256HexSchema),
@@ -23,6 +24,7 @@ const ManagedFileSchema = v.object({
 });
 
 const DependencySchema = v.object({
+  drivers: v.optional(v.array(NonEmptyString)),
   name: NonEmptyString,
   version: NonEmptyString,
   compatibleVersions: v.optional(v.pipe(v.array(NonEmptyString), v.minLength(1))),

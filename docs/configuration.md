@@ -28,8 +28,7 @@ projects:
     presets:
       bun-parse: {}
       config: {}
-      database: {}
-      # database-sqlite: {} # use instead of database for bun:sqlite projects
+      database: { engine: postgres, driver: bun-sql }
       playwright: {}
       baseline:
         literalDynamicImportFiles: [instrumentation.ts, src/instrumentation.ts]
@@ -74,9 +73,10 @@ projects:
   - `presets.bun-parse.scriptDirectories` lists CLI-only directories that production modules cannot import from. It defaults to `[]`; set `[scripts]` to check the root `scripts/` directory.
   - `presets.bun-parse.typeofObjectMode` tunes `bun-parse/no-typeof-object`: `strict` (default; ban typeof-object and `Array.isArray`), `typeof-only` (typeof-object only), or `off`.
   - `presets.config.environmentPath` relocates the managed environment helper and the matching `process.env` boundary exemption from `system/config/environment.ts` to another project-relative `.ts` path.
+  - `presets.database.engine` selects `postgres` (default) or `sqlite`. The driver defaults to `bun-sql` for PostgreSQL and `bun-sqlite` for SQLite. See [Database drivers](#database-drivers).
   - `presets.database.infrastructureImports` lists exact module specifiers rejected in test/E2E files outside managed database setup. It defaults to `[]`; the former `pg`, `@testcontainers/postgresql`, `testcontainers`, and `node-pg-migrate` list must be configured explicitly when those boundaries are required. Migration imports and database lifecycle restrictions remain checked independently.
-  - `presets.database-sqlite.databaseDirectory` relocates the managed SQLite database directory from `system/database`.
-  - `presets.database-sqlite.testDatabasePath` relocates the managed SQLite test helper from `tests/setup/testDatabase.ts`. Use a project-relative path ending in `testDatabase.ts`.
+  - `presets.database.databaseDirectory` relocates the managed SQLite database directory from `system/database`.
+  - `presets.database.testDatabasePath` relocates the managed SQLite test helper from `tests/setup/testDatabase.ts`. Use a project-relative path ending in `testDatabase.ts`.
   - `presets.playwright.e2eDirectory` sets the directory scoped by E2E rules (empty by default, so E2E-directory checks are inactive until configured); `externalMockOrigins` allows specific external interception origins (default `[]`), and `processRunnerImports` lists additional process-runner imports disallowed in E2E tests.
   - `presets.layout.testColocation` with `policy: application` accepts a project-relative `directory` (defaults to `tests`) and `allowedTestFiles` for exact out-of-directory test paths. See the layout preset README.
   - `presets.layout.packages` configures `allowedRootModules`, `alwaysAllowedDependencies`, `compositionDirectories`, `declaredDependencies`, `nonProductionDirectories`, `privatePackages`, `testDirectories`, and `testImportablePrivatePackages`. Lists default to `[]` and declared dependencies to `{}`; directory classifications and test exceptions must be supplied explicitly. See the layout preset README for examples.
@@ -136,6 +136,21 @@ Use distinct scopes for sibling packages. With multiple scopes, diagnostic paths
 - Oxlint accepts empty decorated classes. AQG skips the `typescript/consistent-type-imports` fix to preserve runtime imports for decorator metadata. The read-only pass still checks imports. If a file is outside the TypeScript project, review the tsconfig includes before excluding the file with `ignorePatterns`.
 - Preset dependency ranges must have a minimum version at or above the required minimum. For example, `^1.6.0` satisfies a minimum of `1.4.2`. The range `^1.3.0` fails.
 
+## Database drivers
+
+Choose one engine and driver per project. AQG checks the combination before it writes managed files.
+
+| Configuration under `presets`                                       | Required driver packages                     | DAO API                                    |
+| ------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------ |
+| `database: {}` or `database: { engine: postgres, driver: bun-sql }` | Built into Bun                               | Bun SQL tagged templates                   |
+| `database: { engine: postgres, driver: pg }`                        | `pg` ≥ 8.16.0 and `@types/pg` ≥ 8.15.0 (dev) | `sql.query(text, values)`, `sql.connect()` |
+| `database: { engine: postgres, driver: postgres.js }`               | `postgres` ≥ 3.4.7                           | postgres.js tagged templates               |
+| `database: { engine: sqlite }`                                      | Built into Bun                               | `bun:sqlite` via `getDatabase()`           |
+
+All PostgreSQL drivers use the same [migration and Testcontainers setup](../presets/database/README.md). The managed CLI and test runner still require Bun. After upgrading or changing the driver, run verification to refresh `.aqg/database/`. Run `bun .aqg/database/scripts/sync-database-managed.ts` to update the managed files, including `system/database/driver.ts`. Check the generated DAO examples and adapt existing queries to the selected API. Verify again.
+
+For [SQLite](../presets/database-sqlite/README.md), replace the deprecated `database-sqlite` key with `database` and add `engine: sqlite`. Keep any `databaseDirectory` and `testDatabasePath` options under that key. The old key still works with a warning. Use only one key. The SQLite files, rule IDs and sync helper retain the `database-sqlite` name.
+
 ## Shipped presets
 
 | Preset                 | `presets.<name>` options                                                                                                                                                    | Core contract                                                                               |
@@ -143,8 +158,8 @@ Use distinct scopes for sibling packages. With multiple scopes, diagnostic paths
 | `baseline` (default)   | `literalDynamicImportFiles`, `maxInlineParameterObjectMembers`, `noClassSuffixes`, `noNullishExceptUndefined`, `noMixedNullishTypes`, `unknownParameters`, `allowedAbsence` | TypeScript house rules (type-only files, aliases, unions, …)                                |
 | `bun-parse`            | `scriptDirectories`, `typeofObjectMode`                                                                                                                                     | Ban recursive handmade JSON ADTs / plain-object typeof guards; prefer Bun + valibot         |
 | `config`               | `environmentPath`                                                                                                                                                           | Env access only via the managed environment helper (default `system/config/environment.ts`) |
-| `database`             | `infrastructureImports`                                                                                                                                                     | `system/database/`, `tests/setup/testDatabase*.ts`, `migrations/`, DAO layout               |
-| `database-sqlite`      | `databaseDirectory`, `testDatabasePath`                                                                                                                                     | Managed `bun:sqlite` connection, migrations, isolated tests, DAO/test boundaries            |
+| `database`             | `engine`, `driver`, `infrastructureImports`, `databaseDirectory`, `testDatabasePath`                                                                                        | PostgreSQL or SQLite connection, migrations, isolated tests and DAO boundaries              |
+| `database-sqlite`      | `databaseDirectory`, `testDatabasePath`                                                                                                                                     | Deprecated alias for `database: { engine: sqlite }`                                         |
 | `playwright`           | `e2eDirectory`, `externalMockOrigins`, `processRunnerImports`                                                                                                               | Configured E2E directory and DAO / `system/database` import boundaries                      |
 | `nextjs`               | none                                                                                                                                                                        | Native Next.js rules in the UI group                                                        |
 | `playwright-scenarios` | `enabled: false` disables the preset. See [optional analyzer](installation.md#native-analyzer).                                                                             | Static UI interaction and scenario coverage                                                 |
@@ -153,4 +168,4 @@ Use distinct scopes for sibling packages. With multiple scopes, diagnostic paths
 | `layout`               | `placement`, `testColocation`, `packages`                                                                                                                                   | Repository layout, test colocation, package graph                                           |
 | `n8n-lints`            | none                                                                                                                                                                        | Portable n8n-style lints (skipped tests, catch hygiene, string discipline)                  |
 
-Other presets can be installed from an optional preset repository under `$AGENT_QUALITY_GATE_HOME/presets/<name>/`. Only the names in the shipped catalog above are bundled with AQG; a directory under `presets/` alone does not make a preset shipped. Managed destinations are fixed by their manifests except for the documented `config.environmentPath` and `database-sqlite` path options.
+Other presets can be installed from an optional preset repository under `$AGENT_QUALITY_GATE_HOME/presets/<name>/`. Only the names in the shipped catalog above are bundled with AQG; a directory under `presets/` alone does not make a preset shipped. Managed destinations are fixed by their manifests except for the documented `config.environmentPath` and SQLite path options.

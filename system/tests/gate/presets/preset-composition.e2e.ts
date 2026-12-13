@@ -40,12 +40,17 @@ function dependencySections(dependencies: readonly PresetProjectDependency[]): {
   return sections;
 }
 
-function compositionCases(): string[][] {
+type CompositionCase = { presets: string[]; database?: { engine: string; driver?: string } };
+
+function compositionCases(): CompositionCase[] {
   return [
-    SHIPPED_PRESET_NAMES.filter((name) => name !== 'database-sqlite'),
-    SHIPPED_PRESET_NAMES.filter((name) => name !== 'database'),
-    ['config', 'database'],
-    ['config', 'database-sqlite'],
+    { presets: SHIPPED_PRESET_NAMES.filter((name) => name !== 'database-sqlite') },
+    { presets: SHIPPED_PRESET_NAMES.filter((name) => name !== 'database') },
+    { presets: ['config', 'database'] },
+    { presets: ['config', 'database-sqlite'] },
+    { presets: ['database'], database: { engine: 'sqlite' } },
+    { presets: ['database'], database: { engine: 'postgres', driver: 'pg' } },
+    { presets: ['database'], database: { engine: 'postgres', driver: 'postgres.js' } },
   ];
 }
 
@@ -69,9 +74,12 @@ async function installSharedDependencies(root: string): Promise<void> {
   await symlink(join(fixtureRoot, 'node_modules'), join(root, 'node_modules'));
 }
 
-async function createProject(root: string, presets: readonly string[]): Promise<string> {
-  const contract = await resolvePresetContract(presets);
-  const cwd = join(root, contract.names.join('-'));
+async function createProject(
+  root: string,
+  contract: Awaited<ReturnType<typeof resolvePresetContract>>,
+  variant: string,
+): Promise<string> {
+  const cwd = join(root, contract.names.join('-') + variant);
   const sections = dependencySections(contract.dependencies);
   if (contract.names.includes('database')) {
     sections.devDependencies['bun-types'] = '1.4.0';
@@ -139,9 +147,13 @@ describe('preset composition', () => {
     await installSharedDependencies(root);
     const nativeReport = await readTextFile(join(fixtureRoot, 'native-report.json'));
 
-    for (const presets of compositionCases()) {
-      const contract = await resolvePresetContract(presets);
-      const cwd = await createProject(root, presets);
+    for (const { presets, database } of compositionCases()) {
+      const presetConfig: Record<string, object> = {};
+      if (database) presetConfig.database = database;
+      if (presets.includes('layout'))
+        presetConfig.layout = { testColocation: { policy: 'application' } };
+      const contract = await resolvePresetContract(presets, undefined, presetConfig);
+      const cwd = await createProject(root, contract, database?.driver ?? database?.engine ?? '');
       const entries = ['src/index.ts'];
       for (const { destination, exampleOnly } of contract.files) {
         if (!exampleOnly && /\.[cm]?[jt]sx?$/u.test(destination)) entries.push(destination);
@@ -153,12 +165,7 @@ describe('preset composition', () => {
             projectRoot: cwd,
             entries,
             presets,
-            presetConfig:
-              presets.includes('test-colocation') || presets.includes('layout')
-                ? {
-                    layout: { testColocation: { policy: 'application' } },
-                  }
-                : {},
+            presetConfig,
             fallowIgnoreDependencies: ['valibot', '@testcontainers/postgresql', 'testcontainers'],
           },
           async (options) => {

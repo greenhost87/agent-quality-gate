@@ -1,4 +1,4 @@
-# Preset: `database-sqlite`
+# SQLite with the `database` preset
 
 Managed `bun:sqlite` connection, migrations, isolated database test hook, agent-facing examples, and boundaries for embedded SQLite projects.
 
@@ -11,7 +11,7 @@ Managed `bun:sqlite` connection, migrations, isolated database test hook, agent-
 | Additional SQLite dependencies | none; `bun:sqlite` and `bun:test` are built into Bun, while required `config` supplies `valibot`               |
 | Oxlint rules                   | `database-sqlite/boundaries`, `database-sqlite/test-boundaries`                                                |
 
-The preset requires `config` transitively. It is an alternative to the PostgreSQL `database` preset; the two presets cannot be enabled together because they manage the same project files.
+The preset requires `config` transitively. Select `engine: sqlite` under `presets.database`. The driver defaults to `bun-sqlite`. The legacy key `database-sqlite` still works with a warning. Do not enable both keys.
 
 ## Production contract
 
@@ -64,14 +64,15 @@ The default database directory is `system/database`:
 
 ```yaml
 presets:
-  database-sqlite: {}
+  database: { engine: sqlite }
 ```
 
 To keep the managed files under an application source tree, configure project-relative paths:
 
 ```yaml
 presets:
-  database-sqlite:
+  database:
+    engine: sqlite
     databaseDirectory: cli/src/system/database
     testDatabasePath: cli/src/tests/setup/testDatabase.ts
   config:
