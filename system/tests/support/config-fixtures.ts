@@ -1,3 +1,4 @@
+import { agentQualityGateHome } from '#system/config/agent-quality-gate-home.js';
 import { join } from 'node:path';
 import { YAML } from 'bun';
 
@@ -19,4 +20,8 @@ export async function createTempYamlConfig(
   value: object,
 ): Promise<string> {
   return writeYamlConfig(await makeTempDirectory(prefix), value);
+}
+
+export async function writeProjectConfig(projectRoot: string) {
+  return writeYamlConfig(agentQualityGateHome(), projectConfig(projectRoot));
 }

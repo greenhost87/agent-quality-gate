@@ -220,13 +220,13 @@ describe('agent-quality-gate/oxlint-walk', () => {
       'export function f(dao: { run(): void }) { return <button onClick={() => dao.run()} />; }',
       'tsx',
     );
-    const types: string[] = [];
+    const visited = new Set<string>();
     walkAstSkippingTypeAndJsxMarkup(program, (node) => {
-      types.push(node.type);
+      visited.add(node.type);
     });
-    expect(types).toContain('CallExpression');
-    expect(types).not.toContain('JSXText');
-    expect(types.filter((type) => type === 'JSXIdentifier').length).toBe(0);
+    expect(visited.has('CallExpression')).toBe(true);
+    expect(visited.has('JSXText')).toBe(false);
+    expect(visited.has('JSXIdentifier')).toBe(false);
   });
 
   it('walkJsxSurfaceNodes visits opening elements and attributes only', () => {

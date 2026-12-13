@@ -24,21 +24,16 @@ describe('preset diagnostic hints', () => {
       diagnostic('playwright/e2e-runner'),
     ];
     const hints = await collectPresetDiagnosticHints(activated, selected);
-    expect(
-      hints.filter((hint) => hint.kind === 'document').map(({ owner, id }) => ({ owner, id })),
-    ).toEqual([
-      { owner: 'baseline', id: 'avoid-micro-splits' },
-      { owner: 'baseline', id: 'avoid-deep-relative-imports' },
-      { owner: 'bun-parse', id: 'bun-parse-json' },
-      { owner: 'database', id: 'database-boundary' },
-      { owner: 'playwright', id: 'playwright-e2e' },
+    expect(hints).toMatchObject([
+      { kind: 'document', owner: 'baseline', id: 'avoid-micro-splits' },
+      { kind: 'document', owner: 'baseline', id: 'avoid-deep-relative-imports' },
+      { kind: 'document', owner: 'bun-parse', id: 'bun-parse-json' },
+      { kind: 'document', owner: 'database', id: 'database-boundary' },
+      { kind: 'document', owner: 'playwright', id: 'playwright-e2e' },
     ]);
-    expect(hints.every((hint) => hint.kind === 'document')).toBe(true);
-    expect(
-      (await collectPresetDiagnosticHints(activated.slice(2, 3), selected))
-        .filter((hint) => hint.kind === 'document')
-        .map(({ owner, id }) => ({ owner, id })),
-    ).toEqual([{ owner: 'database', id: 'database-boundary' }]);
+    expect(await collectPresetDiagnosticHints(activated.slice(2, 3), selected)).toMatchObject([
+      { kind: 'document', owner: 'database', id: 'database-boundary' },
+    ]);
     expect(
       await collectPresetDiagnosticHints(activated, [
         { ...diagnostic('other-rule'), message: 'database/dao-boundaries' },

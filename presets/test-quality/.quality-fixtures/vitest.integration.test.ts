@@ -1,6 +1,7 @@
 import * as v from 'vitest';
 import { execSync as run } from 'node:child_process';
 v.it('one', () => {
+  v.expect(value).not.toBeNull;
   run('git status');
   run('npm ci');
   v.expect(value).toEqual(value);

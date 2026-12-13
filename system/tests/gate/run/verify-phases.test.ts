@@ -65,7 +65,7 @@ describe('verify phases', () => {
         skipPresetProjectChecks: true,
         autoFix: { oxlint: true, fallow: true },
       },
-      async (options) => {
+      observingToolRun((options) => {
         if (options.name === 'oxlint') configs.push(configArgOf(options) ?? '');
         calls.push(
           options.name === 'oxlint'
@@ -76,8 +76,7 @@ describe('verify phases', () => {
               ? 'fallow-fix'
               : 'fallow-check',
         );
-        return Promise.resolve(emptyToolResult(options.args, options.name));
-      },
+      }),
     );
     expect(result.exitCode).toBe(0);
     expect(calls.slice(0, 3)).toEqual(['oxlint-fix', 'fallow-fix', 'fallow-check']);

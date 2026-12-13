@@ -68,23 +68,24 @@ function selectGroup(diagnostics: Diagnostic[]) {
 
 describe('oxlint diagnostic grouping', () => {
   it('shows only the first non-empty group and counts deferred findings', () => {
-    const selection = selectGroup([
-      fileDiagnostic('database/dao-boundaries', 'bad dao', 'src/dao.ts'),
-      fileDiagnostic('aqg/no-class', 'class found', 'src/index.ts'),
-      fileDiagnostic('aqg/no-class', 'another class', 'src/other.ts'),
-    ]);
-    expect(selection.hasIssues).toBe(true);
-    expect(selection.deferredCount).toBe(2);
-    expect(selection.diagnostics.every((entry) => entry.ruleId === 'database/dao-boundaries')).toBe(
-      true,
-    );
+    const boundary = fileDiagnostic('database/dao-boundaries', 'bad dao', 'src/dao.ts');
+    expect(
+      selectGroup([
+        boundary,
+        fileDiagnostic('aqg/no-class', 'class found', 'src/index.ts'),
+        fileDiagnostic('aqg/no-class', 'another class', 'src/other.ts'),
+      ]),
+    ).toEqual({ groupIndex: 0, hasIssues: true, deferredCount: 2, diagnostics: [boundary] });
   });
 
   it('falls through to the catch-all group for unknown rule ids', () => {
-    const selection = selectGroup([fileDiagnostic('no-debugger', 'debugger', 'src/x.ts')]);
-    expect(selection.hasIssues).toBe(true);
-    expect(selection.deferredCount).toBe(0);
-    expect(selection.diagnostics[0]?.ruleId).toBe('no-debugger');
+    const unknown = fileDiagnostic('no-debugger', 'debugger', 'src/x.ts');
+    expect(selectGroup([unknown])).toEqual({
+      groupIndex: groups.length,
+      hasIssues: true,
+      deferredCount: 0,
+      diagnostics: [unknown],
+    });
   });
 
   it('returns empty selection when there are no diagnostics', () => {
@@ -93,31 +94,25 @@ describe('oxlint diagnostic grouping', () => {
   });
 
   it('does not treat rule ids mentioned only in message or filename as matches', () => {
-    const ignored = filterIgnoredOxlintDiagnostics(
-      [
-        fileDiagnostic(
-          'aqg/no-class',
-          'mentions database/dao-boundaries in text',
-          'src/database/dao-boundaries.ts',
-        ),
-      ],
-      new Set(['database/dao-boundaries']),
+    const other = fileDiagnostic(
+      'aqg/no-class',
+      'mentions database/dao-boundaries in text',
+      'src/database/dao-boundaries.ts',
     );
-    expect(ignored.hasRemainingIssues).toBe(true);
-    expect(ignored.diagnostics).toHaveLength(1);
-
-    const selection = selectFirstNonEmptyOxlintDiagnosticGroup(
-      [
-        fileDiagnostic(
-          'aqg/no-class',
-          'see database/dao-boundaries',
-          'src/database/dao-boundaries.ts',
-        ),
-      ],
-      groups,
-    );
-    expect(selection.groupIndex).toBe(1);
-    expect(selection.diagnostics[0]?.ruleId).toBe('aqg/no-class');
+    const boundary = fileDiagnostic('database/dao-boundaries', 'bad dao', 'src/dao.ts');
+    const ignored = new Set(['database/dao-boundaries']);
+    const filtered = filterIgnoredOxlintDiagnostics([other, boundary], ignored);
+    expect(filtered).toEqual({ diagnostics: [other], hasRemainingIssues: true });
+    expect(selectGroup(filtered.diagnostics)).toEqual({
+      groupIndex: 1,
+      hasIssues: true,
+      deferredCount: 0,
+      diagnostics: [other],
+    });
+    expect(filterIgnoredOxlintDiagnostics([boundary], ignored)).toEqual({
+      diagnostics: [],
+      hasRemainingIssues: false,
+    });
   });
 });
 

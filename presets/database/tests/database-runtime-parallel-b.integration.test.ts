@@ -11,6 +11,7 @@ chdir(resolve(import.meta.dir, '..'));
 useIsolatedTestDatabase(import.meta.path);
 
 test('persists data in parallel database file B', async () => {
-  await insertRuntimeItem('parallel-b');
-  expect((await listRuntimeItems()).map((item) => item.name)).toEqual(['seed', 'parallel-b']);
+  const item = await insertRuntimeItem('parallel-b');
+  expect(item.name).toBe('parallel-b');
+  expect(await listRuntimeItems()).toEqual([{ id: 1, name: 'seed' }, item]);
 });

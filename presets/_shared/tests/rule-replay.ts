@@ -32,7 +32,8 @@ export function itReports(
   index = 0,
 ): void {
   it(title, () => {
-    const reports = replayCreateOnceRule(bench).cases[index]?.reports;
+    const reports = replayCreateOnceRule(bench).cases.at(index)?.reports;
+    if (!reports) throw new Error(`Missing replay case ${index} for ${bench.ruleId}`);
     const ids = typeof messageId === 'string' ? [messageId] : messageId;
     expect(reports).toHaveLength(count * ids.length);
     for (const id of ids)

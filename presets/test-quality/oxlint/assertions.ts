@@ -73,6 +73,65 @@ function roundTrip(context: Context, actual: ESTree.Node, expected: ESTree.Node)
   );
 }
 
+function returnsFromTest(context: Context, node: ESTree.Node): boolean {
+  for (let current = node; current.type !== 'Program'; current = current.parent) {
+    if (current.type === 'FunctionDeclaration') return false;
+    if (current.type !== 'ArrowFunctionExpression' && current.type !== 'FunctionExpression')
+      continue;
+    const call = current.parent;
+    if (call.type !== 'CallExpression' || !call.arguments.includes(current)) return false;
+    const { callee } = call;
+    const target = callee.type === 'CallExpression' ? callee.callee : callee;
+    const name = binding(context, target.type === 'TaggedTemplateExpression' ? target.tag : target);
+    return /^(?:bun:test|vitest)\.(?:test|it)(?:\.|$)/u.test(name ?? '');
+  }
+  return false;
+}
+
+// A saved or forwarded expectation can still receive a matcher later.
+function discardedExpectation(context: Context, node: ESTree.Node): boolean {
+  const parent = node.parent;
+  if (!parent) return false;
+  switch (parent.type) {
+    case 'MemberExpression':
+      return parent.object === node && discardedExpectation(context, parent);
+    case 'AwaitExpression':
+    case 'ChainExpression':
+    case 'TSAsExpression':
+    case 'TSNonNullExpression':
+    case 'TSSatisfiesExpression':
+      return discardedExpectation(context, parent);
+    case 'UnaryExpression':
+      return parent.operator === 'void';
+    case 'ArrowFunctionExpression':
+    case 'ReturnStatement':
+      return returnsFromTest(context, parent);
+    default:
+      return parent.type === 'ExpressionStatement';
+  }
+}
+
+export const requireExpectMatcher = defineRule({
+  meta: {
+    type: 'problem',
+    schema: [],
+    messages: {
+      missing:
+        'Call a matcher after expect(...), for example .toEqual(expected). A second argument does not compare the result.',
+    },
+  },
+  createOnce(context) {
+    return {
+      CallExpression(node) {
+        if (!discardedExpectation(context, node)) return;
+        const name = binding(context, node.callee);
+        if (name && /^(?:bun:test|vitest)\.expect(?:\.(?:soft|poll))?$/u.test(name))
+          context.report({ node, messageId: 'missing' });
+      },
+    };
+  },
+});
+
 export const noTrivialAssertion = defineRule({
   meta: {
     type: 'problem',

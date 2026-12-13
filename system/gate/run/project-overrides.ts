@@ -12,6 +12,7 @@ import {
   applyConfiguredRule,
   type OxlintRuleSetting,
 } from '#system/presets/write-oxlint-config.js';
+import { testFileGlobs } from './test-file-path.js';
 import { opaqueCheckResult } from './check-result.js';
 import * as v from 'valibot';
 
@@ -37,15 +38,10 @@ function configureTests(
       vitest: policy.testRunner === 'vitest',
     });
   }
-  const extensions = '.{js,jsx,ts,tsx,cjs,mjs,cts,mts}';
-  const additional = testDirectories.map((dir) => prefix + '/' + dir + '/**/*' + extensions);
+  const { files, additional } = testFileGlobs(testDirectories, prefix + '/');
   if (policy.testRunner === 'vitest') {
     overrides.push({
-      files: [
-        prefix + '/**/*.{test,spec,pw}' + extensions,
-        prefix + '/**/{test,tests,spec,specs,__tests__,e2e}/**/*' + extensions,
-        ...additional,
-      ],
+      files,
       globals: { vi: 'readonly' },
       rules: {},
     });

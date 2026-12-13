@@ -5,7 +5,7 @@ import {
 import { describe, expect, it } from 'bun:test';
 
 import { replayCreateOnceRule } from 'agent-quality-gate/testing/oxlint';
-import { readRuleFixture } from 'agent-quality-gate/internal/presets/baseline/tests/support/read-rule-fixture.ts';
+import { readRuleFixture } from 'agent-quality-gate/internal/presets/_shared/tests/read-rule-fixture.ts';
 
 import { noInlineMultilineTestDataBench } from './bench.ts';
 describe('no-inline-multiline-test-data reports', () => {

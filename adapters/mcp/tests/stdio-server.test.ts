@@ -9,17 +9,13 @@ import { describe, expect, it } from 'bun:test';
 
 import { agentQualityGateHome } from '#system/config/agent-quality-gate-home.js';
 import { runMcpVerify } from '#system/gate/mcp-verify/mcp-verify.js';
-import { projectConfig, writeYamlConfig } from '#system/tests/support/config-fixtures.js';
+import { writeProjectConfig } from '#system/tests/support/config-fixtures.js';
 import { useExecuteVerifyProjects } from '#system/tests/support/execute-verify-fixture.js';
 import { useIsolatedAgentQualityGateHome } from '#system/tests/support/isolated-home.js';
 import { createAgentQualityGateMcpServer } from '../stdio-server.js';
 
 useIsolatedAgentQualityGateHome();
 const { sharedCleanProject } = useExecuteVerifyProjects();
-
-async function writeConfig(projectRoot: string): Promise<string> {
-  return writeYamlConfig(agentQualityGateHome(), projectConfig(projectRoot));
-}
 
 async function connectMcp(options: ConnectMcpOptions): Promise<ConnectedMcp> {
   const server = createAgentQualityGateMcpServer({
@@ -48,11 +44,12 @@ async function connectMcp(options: ConnectMcpOptions): Promise<ConnectedMcp> {
 }
 
 it('MCP skips an unconfigured workspace without exposing the config path', async () => {
-  const configPath = await writeConfig(agentQualityGateHome());
+  const configPath = await writeProjectConfig(agentQualityGateHome());
   const result = await runMcpVerify(import.meta.dir, { configPath });
-  expect(result.isError).toBe(false);
-  expect(result.text).toContain('No configured agent-quality-gate project');
-  expect(result.text).not.toContain(configPath);
+  expect(result).toEqual({
+    isError: false,
+    text: 'No configured agent-quality-gate project for this workspace.',
+  });
 });
 
 describe('MCP stdio server workspace binding', () => {
@@ -60,7 +57,7 @@ describe('MCP stdio server workspace binding', () => {
     const projectRoot = await sharedCleanProject();
     const connection = await connectMcp({
       hostCwd: projectRoot,
-      configPath: await writeConfig(projectRoot),
+      configPath: await writeProjectConfig(projectRoot),
     });
     try {
       const tools = await connection.client.listTools();
@@ -84,7 +81,7 @@ describe('MCP stdio server workspace binding', () => {
     const projectRoot = import.meta.dir;
     const connection = await connectMcp({
       hostCwd: parent,
-      configPath: await writeConfig(projectRoot),
+      configPath: await writeProjectConfig(projectRoot),
     });
     try {
       expect((await connection.client.listTools()).tools).toEqual([]);
@@ -102,7 +99,7 @@ describe('MCP stdio server workspace binding', () => {
     const other = agentQualityGateHome();
     const connection = await connectMcp({
       hostCwd: other,
-      configPath: await writeConfig(projectRoot),
+      configPath: await writeProjectConfig(projectRoot),
       roots: [pathToFileURL(projectRoot).href],
     });
     try {
@@ -117,7 +114,7 @@ describe('MCP stdio server workspace binding', () => {
     const other = agentQualityGateHome();
     const connection = await connectMcp({
       hostCwd: projectRoot,
-      configPath: await writeConfig(projectRoot),
+      configPath: await writeProjectConfig(projectRoot),
       roots: [pathToFileURL(projectRoot).href, pathToFileURL(other).href],
     });
     try {
@@ -131,7 +128,7 @@ describe('MCP stdio server workspace binding', () => {
     const projectRoot = import.meta.dir;
     const connection = await connectMcp({
       hostCwd: projectRoot,
-      configPath: await writeConfig(projectRoot),
+      configPath: await writeProjectConfig(projectRoot),
     });
     try {
       await rejects(

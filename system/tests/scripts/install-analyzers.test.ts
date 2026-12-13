@@ -25,6 +25,17 @@ import { useTrackedTempDirectories } from '../support/tracked-temp-directories.i
 
 const { makeTempDirectory } = useTrackedTempDirectories();
 
+function recordDownloads(body: string | Uint8Array<ArrayBuffer>) {
+  const calls: string[] = [];
+  return {
+    calls,
+    download: async (url: string) => {
+      calls.push(url);
+      return Promise.resolve(new Response(body));
+    },
+  };
+}
+
 test('install selects the pinned inventory asset and repairs a modified cache before execution', async () => {
   for (const target of RELEASE_PLATFORMS) {
     expect(INVENTORY_SHA256[target]).toMatch(/^[a-f0-9]{64}$/u);
@@ -35,11 +46,7 @@ test('install selects the pinned inventory asset and repairs a modified cache be
     await readTextFile(join(import.meta.dir, '.quality-fixtures/analyzers/inventory.sh'))
   ).replace('VERSION', INVENTORY_VERSION);
   const checksum = new CryptoHasher('sha256').update(script).digest('hex');
-  const calls: string[] = [];
-  const download = async (url: string) => {
-    calls.push(url);
-    return Promise.resolve(new Response(script));
-  };
+  const { calls, download } = recordDownloads(script);
   await installInventory(home, download, checksum);
   await installInventory(home, download, checksum);
   expect(calls).toEqual([
@@ -105,11 +112,7 @@ test('install reuses the native tsrs, repairs damaged files and rejects an untru
   const integrity = {
     [pkg]: 'sha512-' + new CryptoHasher('sha512').update(bytes).digest('base64'),
   };
-  const calls: string[] = [];
-  const download = async (url: string) => {
-    calls.push(url);
-    return Promise.resolve(new Response(new Uint8Array(bytes)));
-  };
+  const { calls, download } = recordDownloads(new Uint8Array(bytes));
   await installAnalyzer('tsrs', integrity, home, download);
   await installAnalyzer('tsrs', integrity, home, download);
   expect(calls).toEqual([

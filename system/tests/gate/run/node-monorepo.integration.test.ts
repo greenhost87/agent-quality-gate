@@ -151,18 +151,13 @@ test('Valibot boundaries require parsing, reject guards and enforce the chosen a
   }
   const result = await executeVerify(request, onlyOxlint);
   const unknown = 'aqg/no-unknown-parameters';
-  expect(
+  const linesFor = (ruleId: string) =>
     result.diagnostics
-      .filter((d) => d.ruleId === unknown)
+      .filter((d) => d.ruleId === ruleId)
       .map((d) => d.location?.line)
-      .sort(),
-    verifyPresentedText(result),
-  ).toEqual([1, 3, 4, 9]);
-  expect(
-    result.diagnostics
-      .filter((d) => d.ruleId === 'aqg/no-nullish-except-undefined')
-      .map((d) => d.location?.line),
-  ).toEqual([6]);
+      .sort((a, b) => (a ?? 0) - (b ?? 0));
+  expect(linesFor(unknown), verifyPresentedText(result)).toEqual([1, 3, 4, 9]);
+  expect(linesFor('aqg/no-nullish-except-undefined')).toEqual([6]);
   const valid = await executeVerify(
     { ...request, boundaryFiles: { [unknown]: ['src/index.ts'] } },
     onlyOxlint,

@@ -28,6 +28,10 @@ export function verifyFallowConfigPathForProject(projectRoot: string): string {
   return fallowCachePath(projectRoot, 'verify.json');
 }
 
+export function verifyTestFallowConfigPathForProject(projectRoot: string): string {
+  return fallowCachePath(projectRoot, 'verify-tests.json');
+}
+
 /** Persistent Fallow config for duplicate detection. */
 export function verifyDupesFallowConfigPathForProject(projectRoot: string): string {
   return fallowCachePath(projectRoot, 'verify-dupes.json');

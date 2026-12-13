@@ -9,7 +9,7 @@ test('release build defaults path prefixes to off and accepts explicit on/off', 
 });
 
 test('release build rejects invalid, missing and unknown flags', () => {
-  expect(() => parseReleaseBuildArgs(['--path-prefixes=enabled'])).toThrow();
-  expect(() => parseReleaseBuildArgs(['--path-prefixes'])).toThrow();
-  expect(() => parseReleaseBuildArgs(['--unknown'])).toThrow();
+  for (const flag of ['--path-prefixes=enabled', '--path-prefixes', '--unknown']) {
+    expect(() => parseReleaseBuildArgs([flag]), flag).toThrow();
+  }
 });

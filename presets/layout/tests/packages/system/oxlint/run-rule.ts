@@ -1,3 +1,7 @@
+import {
+  layoutRunner,
+  type LayoutRunner,
+} from 'agent-quality-gate/internal/presets/layout/tests/layout-fixtures.ts';
 import { resolve } from 'node:path';
 import { fixtureRuleRunner } from 'agent-quality-gate/testing/oxlint';
 import plugin from 'agent-quality-gate/internal/presets/layout/oxlint/package-boundaries.ts';
@@ -7,9 +11,10 @@ const run = fixtureRuleRunner(
   resolve(import.meta.dir, '../../../../.quality-fixtures/packages'),
 );
 
-export async function runRule(fixture: string, entry: string, options?: PackageOptions) {
-  return run(fixture, entry, 'packages/package-boundaries', options ? [options] : []);
-}
+export const runRule: LayoutRunner<PackageOptions> = layoutRunner(
+  run,
+  'packages/package-boundaries',
+);
 type PackageOptions = {
   allowedRootModules?: string[];
   alwaysAllowedDependencies?: string[];

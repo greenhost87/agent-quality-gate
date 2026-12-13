@@ -49,6 +49,7 @@ describe('verify tool failures', () => {
       ),
       /fallow fix failed/,
     );
-    expect(configs.map((path) => existsSync(path))).toEqual([false, false]);
+    expect(configs).toHaveLength(2);
+    for (const path of configs) expect(existsSync(path), path).toBe(false);
   });
 });

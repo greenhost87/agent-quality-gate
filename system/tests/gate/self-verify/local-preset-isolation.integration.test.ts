@@ -51,35 +51,28 @@ async function systemViolationFixture(symlinkPreset: boolean): Promise<string> {
   return root;
 }
 
-function expectSystemImportViolation(root: string): void {
-  const result = rejectCrossPresetImports(root);
+function expectViolation(result: ReturnType<typeof rejectCrossPresetImports>, ...paths: string[]) {
   expect(result.exitCode).toBe(1);
+  expect(result.stderr).toContain('preset-isolation:');
   expect(result.stderr).toContain('presets/alpha/check.ts');
-  expect(result.stderr).toContain('system/internal.ts');
+  for (const path of paths) expect(result.stderr).toContain(path);
 }
 
 describe('local preset isolation', () => {
   it('rejects relative imports from one preset into another', async () => {
-    const result = await inspectFixture('invalid');
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain('preset-isolation:');
-    expect(result.stderr).toContain('presets/alpha/check.ts');
-    expect(result.stderr).toContain('presets/beta/helper.ts');
+    expectViolation(await inspectFixture('invalid'), 'presets/beta/helper.ts');
   });
 
   it('allows imports within a preset', async () => {
     await expectAllowedFixture('valid', true);
   });
 
-  it('rejects a local preset importing system code', async () => {
-    const root = await systemViolationFixture(false);
-    expectSystemImportViolation(root);
-  });
-
-  it('rejects a symlink preset importing system code', async () => {
-    const root = await systemViolationFixture(true);
-    expectSystemImportViolation(root);
-  });
+  for (const symlink of [false, true]) {
+    it('rejects system imports from a ' + (symlink ? 'symlink' : 'local') + ' preset', async () => {
+      const root = await systemViolationFixture(symlink);
+      expectViolation(rejectCrossPresetImports(root), 'system/internal.ts');
+    });
+  }
 
   it('allows only exact AQG public imports and third-party packages', async () => {
     const root = await materializeValidFixture();
@@ -88,13 +81,15 @@ describe('local preset isolation', () => {
       "import 'agent-quality-gate/shared/verify'; import 'agent-quality-gate/shared/oxlint'; import 'agent-quality-gate/testing/oxlint'; import 'agent-quality-gate/preset-database'; import { other } from 'some-third-party-package'; import { legacy } from 'agent-quality-gate/verify'; import { internal } from 'agent-quality-gate/shared/private';",
     );
     const result = rejectCrossPresetImports(root);
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain('agent-quality-gate/verify');
-    expect(result.stderr).toContain('agent-quality-gate/shared/private');
+    expectViolation(
+      result,
+      'agent-quality-gate/verify',
+      'agent-quality-gate/shared/private',
+      'agent-quality-gate/preset-database',
+    );
     expect(result.stderr).not.toContain('agent-quality-gate/shared/verify');
     expect(result.stderr).not.toContain('agent-quality-gate/shared/oxlint');
     expect(result.stderr).not.toContain('agent-quality-gate/testing/oxlint');
-    expect(result.stderr).toContain('agent-quality-gate/preset-database');
     expect(result.stderr).not.toContain('some-third-party-package');
   });
 

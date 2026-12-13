@@ -25,6 +25,13 @@ import { projectConfig, writeYamlConfig } from '#system/tests/support/config-fix
 
 useConfiguredWorkspace();
 
+async function startPiSession(cwd: string) {
+  const host = registerPiHost();
+  expect(host.subscribed).toEqual(['session_start']);
+  await host.emitSessionStart(cwd);
+  return host;
+}
+
 describe('pi extension', () => {
   it('loads a global allowlist and selects the deepest configured ancestor', async () => {
     const outer = join(import.meta.dir, '..');
@@ -117,17 +124,14 @@ describe('pi extension', () => {
     await writeYamlConfig(configDirectory, projectConfig(cwd));
     await host.emitSessionStart(cwd, 'reload');
 
-    expect(host.registeredTools.map((tool) => tool.name)).toEqual([VERIFY_TOOL_NAME]);
+    expectPiSessionBound(host);
     expect(host.activeTools()).toContain(VERIFY_TOOL_NAME);
     expect(await emitPiAgentEnd(host, cwd)).toContain('no-debugger');
   });
 
   it('does not subscribe to agent lifecycle outside the allowlist', async () => {
     const cwd = import.meta.dir;
-    const host = registerPiHost();
-    expect(host.subscribed).toEqual(['session_start']);
-
-    await host.emitSessionStart(cwd);
+    const host = await startPiSession(cwd);
     await host.emitAgentEnd(cwd);
 
     expect(host.subscribed).toEqual(['session_start']);
@@ -138,10 +142,7 @@ describe('pi extension', () => {
 
   it('binds verify and agent lifecycle only after session_start in an allowlisted workspace', async () => {
     const cwd = agentQualityGateHome();
-    const host = registerPiHost();
-    expect(host.subscribed).toEqual(['session_start']);
-
-    await host.emitSessionStart(cwd);
+    const host = await startPiSession(cwd);
     expectPiSessionBound(host);
     expect(host.registeredTools).toEqual([
       {
