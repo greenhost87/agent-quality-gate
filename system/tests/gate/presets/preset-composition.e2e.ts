@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { readTextFile, writeTextFile } from '#system/process/files/files.ts';
 import { runNodeProcess } from '#system/process/run-node-tool/run-node-tool.ts';
 import { inventoryExecutable } from '#system/native-tools/ui-inventory.ts';
+import { withSourcePackageResolution } from '#system/scripts/source-package-resolution/source-package-resolution.ts';
 import { runRequired } from '#system/scripts/run-required/run-required.ts';
 
 import { describe, expect, it } from 'bun:test';
@@ -146,32 +147,34 @@ describe('preset composition', () => {
         if (!exampleOnly && /\.[cm]?[jt]sx?$/u.test(destination)) entries.push(destination);
       }
       let nativeRuns = 0;
-      const verified = await executeVerify(
-        {
-          projectRoot: cwd,
-          entries,
-          presets,
-          presetConfig:
-            presets.includes('test-colocation') || presets.includes('layout')
-              ? {
-                  layout: { testColocation: { policy: 'application' } },
-                }
-              : {},
-          fallowIgnoreDependencies: ['valibot', '@testcontainers/postgresql', 'testcontainers'],
-        },
-        async (options) => {
-          if (options.name !== 'agent-ui-inventory') return runNodeProcess(options);
-          // The composition fixture has no JSX; analyzer installation is covered separately.
-          expect(options.runtime).toBe('native');
-          expect(options.args).toEqual([inventoryExecutable(), cwd]);
-          nativeRuns += 1;
-          return { exitCode: 0, stdout: nativeReport, stderr: '' };
-        },
+      const verified = await withSourcePackageResolution(async () =>
+        executeVerify(
+          {
+            projectRoot: cwd,
+            entries,
+            presets,
+            presetConfig:
+              presets.includes('test-colocation') || presets.includes('layout')
+                ? {
+                    layout: { testColocation: { policy: 'application' } },
+                  }
+                : {},
+            fallowIgnoreDependencies: ['valibot', '@testcontainers/postgresql', 'testcontainers'],
+          },
+          async (options) => {
+            if (options.name !== 'agent-ui-inventory') return runNodeProcess(options);
+            // The composition fixture has no JSX; analyzer installation is covered separately.
+            expect(options.runtime).toBe('native');
+            expect(options.args).toEqual([inventoryExecutable(), cwd]);
+            nativeRuns += 1;
+            return { exitCode: 0, stdout: nativeReport, stderr: '' };
+          },
+        ),
       );
-      expect(nativeRuns).toBe(contract.names.includes('playwright-scenarios') ? 1 : 0);
       expect(verified.exitCode, `${contract.names.join(' + ')}: ${JSON.stringify(verified)}`).toBe(
         0,
       );
+      expect(nativeRuns).toBe(contract.names.includes('playwright-scenarios') ? 1 : 0);
     }
   }, 120_000);
 });
