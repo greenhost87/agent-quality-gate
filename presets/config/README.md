@@ -68,4 +68,4 @@ presets:
 
 The boundary rule and managed-file verification use the same configured path. Absolute paths, parent traversal, backslashes, and non-`.ts` destinations are ignored.
 
-Relocation changes the managed destination and boundary exemption; it does not rewrite imports inside other managed files. Presets such as `database` and `database-sqlite` still import `@/system/config/environment`. When combining them with a relocated helper, configure that alias to resolve to the new path.
+Relocation changes the managed destination and boundary exemption; it does not rewrite imports inside other managed files. Both database engines still import `@/system/config/environment`. When combining them with a relocated helper, configure that alias to resolve to the new path.

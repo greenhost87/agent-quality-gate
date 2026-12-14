@@ -41,6 +41,7 @@ const RuleSeveritySchema = v.picklist(OXLINT_RULE_SEVERITIES);
 const RulePhaseSchema = v.picklist(OXLINT_RULE_PHASES);
 
 const RuleObjectSchema = v.object({
+  drivers: v.optional(v.array(NonEmptyString)),
   severity: RuleSeveritySchema,
   options: v.optional(v.looseObject({})),
   phase: v.optional(RulePhaseSchema),

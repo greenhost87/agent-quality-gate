@@ -1,5 +1,6 @@
 import { definePlugin, eslintCompatPlugin } from '@oxlint/plugins';
 
+import { sqliteBoundaries, sqliteTestBoundaries } from './sqlite-rules.ts';
 import { daoBoundaries } from './dao-boundaries-rule.ts';
 import { testDatabaseBoundaries } from './test-database-boundaries-rule.ts';
 
@@ -10,6 +11,8 @@ export default eslintCompatPlugin(
     },
     rules: {
       'dao-boundaries': daoBoundaries,
+      'sqlite-boundaries': sqliteBoundaries,
+      'sqlite-test-boundaries': sqliteTestBoundaries,
       'test-database-boundaries': testDatabaseBoundaries,
     },
   }),

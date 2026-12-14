@@ -149,7 +149,7 @@ Choose one engine and driver per project. AQG checks the combination before it w
 
 All PostgreSQL drivers use the same [migration and Testcontainers setup](../presets/database/README.md). The managed CLI and test runner still require Bun. After upgrading or changing the driver, run verification to refresh `.aqg/database/`. Run `bun .aqg/database/scripts/sync-database-managed.ts` to update the managed files, including `system/database/driver.ts`. Check the generated DAO examples and adapt existing queries to the selected API. Verify again.
 
-For [SQLite](../presets/database-sqlite/README.md), replace the deprecated `database-sqlite` key with `database` and add `engine: sqlite`. Keep any `databaseDirectory` and `testDatabasePath` options under that key. The old key still works with a warning. Use only one key. The SQLite files, rule IDs and sync helper retain the `database-sqlite` name.
+For [SQLite](../presets/database/sqlite/README.md), set `presets.database.engine` to `sqlite`. Configure `databaseDirectory` and `testDatabasePath` under `presets.database`.
 
 ## Shipped presets
 
@@ -159,7 +159,6 @@ For [SQLite](../presets/database-sqlite/README.md), replace the deprecated `data
 | `bun-parse`            | `scriptDirectories`, `typeofObjectMode`                                                                                                                                     | Ban recursive handmade JSON ADTs / plain-object typeof guards; prefer Bun + valibot         |
 | `config`               | `environmentPath`                                                                                                                                                           | Env access only via the managed environment helper (default `system/config/environment.ts`) |
 | `database`             | `engine`, `driver`, `infrastructureImports`, `databaseDirectory`, `testDatabasePath`                                                                                        | PostgreSQL or SQLite connection, migrations, isolated tests and DAO boundaries              |
-| `database-sqlite`      | `databaseDirectory`, `testDatabasePath`                                                                                                                                     | Deprecated alias for `database: { engine: sqlite }`                                         |
 | `playwright`           | `e2eDirectory`, `externalMockOrigins`, `processRunnerImports`                                                                                                               | Configured E2E directory and DAO / `system/database` import boundaries                      |
 | `nextjs`               | none                                                                                                                                                                        | Native Next.js rules in the UI group                                                        |
 | `playwright-scenarios` | `enabled: false` disables the preset. See [optional analyzer](installation.md#native-analyzer).                                                                             | Static UI interaction and scenario coverage                                                 |

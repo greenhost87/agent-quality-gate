@@ -135,6 +135,9 @@ describe('release package', () => {
     await readTextFile(join(installedPackage, 'dist', 'codex', 'mcp-server.js'));
     await readTextFile(join(installedPackage, 'dist', 'codex', 'stop-hook.js'));
     await readTextFile(join(installedPackage, 'dist', 'install-cli.js'));
+    const database = join(installedPackage, 'dist', 'presets', 'database');
+    await readTextFile(join(database, 'sqlite/payload/system/database/connection.ts'));
+    await readTextFile(join(database, 'payload/scripts/sync-database-managed.ts'));
     const configsDirectory = join(installedPackage, 'dist', 'extensions', 'configs');
     await readTextFile(join(configsDirectory, 'oxlint.config.ts'));
     await readTextFile(join(configsDirectory, '.fallowrc.json'));
@@ -236,7 +239,7 @@ describe('release package', () => {
     const installedPackage = join(consumer, 'node_modules', 'agent-quality-gate');
     const packagedPresetNames = (await readdir(join(installedPackage, 'dist', 'presets'))).sort();
     expect(packagedPresetNames).toEqual([...SHIPPED_PRESET_NAMES].sort());
-    for (const name of ['database', 'database-sqlite', 'playwright']) {
+    for (const name of ['database', 'playwright']) {
       const check = await readTextFile(join(installedPackage, 'dist', 'presets', name, 'check.js'));
       expect(check, name).not.toMatch(/from\s+["']valibot["']|require\(["']valibot["']\)/u);
       expect(check, name).not.toMatch(/from\s+["']agent-quality-gate(?:\/[^"']*)?["']/u);

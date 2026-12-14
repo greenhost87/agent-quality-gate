@@ -4,14 +4,13 @@ import { createCli, runCli } from '#system/process/command/command.js';
 import { listLocalPresetPackTestNames } from '../self-verify/preset-pack-run.js';
 import { withSourcePackageResolution } from '../source-package-resolution/source-package-resolution.js';
 import { ROOT_TEST_PATHS } from './self-test.js';
-import { lintTests } from '../self-verify/test-quality.js';
+import { lintTests, presetTestPaths } from '../self-verify/test-quality.js';
 
 async function profilePackages() {
   const packages = await listLocalPresetPackTestNames(process.cwd());
   const profiles = new Map([['repository', await profileTests([...ROOT_TEST_PATHS], 'bun')]]);
   for (const name of packages) {
-    // Match the database unit command without starting the Testcontainers suite.
-    const paths = name === 'database' ? ['tests/system'] : ['tests'];
+    const paths = presetTestPaths(name, 'profile');
     profiles.set(name, await profileTests(paths, 'bun', join(process.cwd(), 'presets', name)));
   }
   return profiles;

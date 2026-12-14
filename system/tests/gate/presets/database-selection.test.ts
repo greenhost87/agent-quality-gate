@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { normalizeGlobalQualityGateConfig } from '#system/config/global-config/global-config.ts';
 import { preparePresetChecks } from '#system/gate/run/preset-preflight.ts';
 import { streamResultFromVerifyResult } from '#system/gate/public-verify/verify-streams.ts';
 import { resolvePresetContract } from '#system/presets/preset-catalog.ts';
@@ -19,28 +18,48 @@ test.each([
   const file = contract.files.find((entry) => entry.destination === 'system/database/driver.ts');
   expect(file?.absoluteSource).toEndWith('/payload/' + source + '/driver.ts');
   expect(contract.dependencies.some((dep) => dep.name === '@testcontainers/postgresql')).toBe(true);
+  expect(contract.files.some((entry) => entry.absoluteSource.includes('/sqlite/payload/'))).toBe(
+    false,
+  );
+  expect(contract.rules['database/sqlite-boundaries']).toBeUndefined();
+  expect(contract.rules['database/sqlite-test-boundaries']).toBeUndefined();
+  expect(contract.ignoreScripts).toContain('ssh2');
   if (driver === 'bun-sql') {
     expect(contract).toEqual(await resolvePresetContract(['database'], false));
   }
 });
 
-test('SQLite uses the legacy runtime, path rules and dependencies without a deprecation warning', async () => {
-  const options = { databaseDirectory: 'src/storage' };
+test('SQLite selects its own files and rules in the database preset', async () => {
+  const options = { databaseDirectory: 'src/storage', testDatabasePath: 'tests/testDatabase.ts' };
   const config = { database: { engine: 'sqlite', ...options } };
   const contract = await resolvePresetContract(['database'], false, config);
-  expect(contract).toEqual(await resolvePresetContract(['database-sqlite'], false));
+  expect(contract).toEqual(
+    await resolvePresetContract(['database'], false, {
+      database: { ...config.database, driver: 'bun-sqlite' },
+    }),
+  );
+  expect(contract.names).toEqual(['config', 'database']);
   expect(contract.dependencies.map((dep) => dep.name)).toEqual(['valibot']);
+  expect(contract.ignoreScripts).toEqual([]);
+  const files = contract.files.filter((entry) => entry.presetName === 'database');
+  expect(files.map((entry) => entry.destination).sort()).toEqual([
+    'database-examples.md',
+    'scripts/sync-database-managed.ts',
+    'system/database/connection.ts',
+    'system/database/migrate.ts',
+    'tests/setup/testDatabase.ts',
+  ]);
+  for (const file of files) {
+    const payload =
+      file.destination === 'scripts/sync-database-managed.ts' ? 'payload' : 'sqlite/payload';
+    expect(file.absoluteSource).toEndWith(`/database/${payload}/${file.destination}`);
+  }
+  expect(contract.plugins.filter((plugin) => plugin.name === 'database')).toHaveLength(1);
   await applyPresetGateConfig(contract.rules, contract.activated, config);
-  expect(contract.rules['database-sqlite/boundaries']).toMatchObject({ options });
-  const project = { root: '/example', entries: ['src/index.ts'] };
-  const parsed = normalizeGlobalQualityGateConfig({
-    projects: [
-      { ...project, presets: config },
-      { ...project, root: '/legacy', presets: ['database-sqlite'] },
-    ],
-  });
-  expect(parsed.projects[0]?.warnings).toEqual([]);
-  expect(parsed.projects[1]?.warnings.join(' ')).toContain('presets.database.engine: sqlite');
+  expect(contract.rules['database/dao-boundaries']).toBeUndefined();
+  expect(contract.rules['database/test-database-boundaries']).toBeUndefined();
+  expect(contract.rules['database/sqlite-boundaries']).toMatchObject({ options });
+  expect(contract.rules['database/sqlite-test-boundaries']).toMatchObject({ options });
 });
 
 test.each([

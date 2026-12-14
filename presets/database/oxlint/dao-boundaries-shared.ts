@@ -1,4 +1,4 @@
-import type { DaoScanFlags } from './dao-boundaries.ts';
+import { posix } from 'node:path';
 import type { Context, ESTree } from '@oxlint/plugins';
 
 import type { AstParentOf } from 'agent-quality-gate/shared/oxlint';
@@ -12,6 +12,8 @@ export const databaseConnectionImportPattern = /(?:^|\/)database\/connection(?:\
 export const managedTestDatabasePath = 'tests/setup/testDatabase.ts';
 export const managedTestDatabaseBootstrapPath = 'tests/setup/testDatabase.bootstrap.ts';
 export const managedMigratePath = 'system/database/migrate.ts';
+const managedConnectionPath = 'system/database/connection.ts';
+const managedDriverPath = 'system/database/driver';
 export const managedMigrateSatellitePattern = /^system\/database\/migrate[-.].+\.ts$/u;
 export const databaseResultHelperPattern =
   /^system\/database\/(?:dao-result|map-first-row)(?:\.[cm]?[jt]s)?$/u;
@@ -343,22 +345,16 @@ function isFunctionNameIdentifier(parent: ESTree.Node, node: ESTree.Node): boole
   );
 }
 
-export function reportDatabaseDriverImport(
-  context: Context,
-  node: ESTree.ImportDeclaration,
-  source: string | null,
-  flags: DaoScanFlags,
-): void {
-  if (!source || flags.isTestDatabaseSetup) return;
-  const managedDriver =
-    /(?:^|\/)database\/driver(?:\.[cm]?[jt]s)?$/u.test(source) ||
-    (flags.isProductionDaoImplementation && /^\.\.\/driver(?:\.[cm]?[jt]s)?$/u.test(source));
-  if (managedDriver && !flags.isConnectionFile && !flags.isManagedMigrate) {
-    context.report({ node: node.source, messageId: 'privateDriver' });
+export function importsPrivateDriver(context: Context, source: string): boolean {
+  if (!source.includes('driver')) return false;
+  const importer = projectPath(context);
+  if (importer === managedConnectionPath || importer === managedMigratePath) return false;
+  const specifier = source.replace(/\.[cm]?[jt]s$/u, '');
+  if (specifier.startsWith('./') || specifier.startsWith('../')) {
+    return posix.join(posix.dirname(importer), specifier) === managedDriverPath;
   }
-  if ((source === 'pg' || source === 'postgres') && !flags.isDatabaseFile) {
-    context.report({ node: node.source, messageId: 'database' });
-  }
+  const path = specifier.startsWith('@/') ? specifier.slice(2) : specifier;
+  return posix.normalize(path) === managedDriverPath;
 }
 
 export function reportInvalidImportSpecifier(

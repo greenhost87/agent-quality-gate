@@ -16,6 +16,16 @@
     }
   },
   {
+    "messages": [
+      "Use the managed connection. Only the connection, migration runner and test setup can import the managed driver."
+    ],
+    "entries": {
+      "driver-sibling": "system/database/helper.ts",
+      "driver-nested-connection": "system/database/orders/connection.ts",
+      "driver-normalized": "system/orders/service.ts"
+    }
+  },
+  {
     "messages": ["Import sql only from production *.dao.ts database implementations."],
     "entries": {
       "sql-import-service": "system/orders/service.ts",
@@ -32,6 +42,10 @@
       "lifecycle-test-database": "tests/setup/testDatabase.ts",
       "pg-driver-connection": "system/database/connection.ts",
       "pg-driver-test-database": "tests/setup/testDatabase.ts",
+      "unrelated-driver": "system/orders/service.ts",
+      "managed-driver": "system/database/connection.ts",
+      "driver-migration": "system/database/migrate.ts",
+      "driver-bootstrap": "tests/setup/testDatabase.bootstrap.ts",
       "inline-dao-results": "system/database/orders/orders.dao.ts",
       "sql-unsafe-managed-migrate": "system/database/migrate.ts",
       "sql-unsafe-managed-test-database": "tests/setup/testDatabase.bootstrap.ts",

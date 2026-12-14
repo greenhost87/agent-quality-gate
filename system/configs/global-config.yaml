@@ -23,7 +23,7 @@
 #
 # database: { engine: postgres, driver: bun-sql } is the database default.
 # Other PostgreSQL drivers are pg and postgres.js.
-# Use database: { engine: sqlite } for bun-sqlite. The database-sqlite key is deprecated.
+# Use database: { engine: sqlite } for bun-sqlite.
 # Set presets.playwright-scenarios.enabled to false to disable inherited scenario checks.
 # Install optional presets (for example from aqg-presets) with:
 #   bun ./system/install/cli.ts preset /absolute/path/to/preset-root
@@ -61,7 +61,7 @@
 #   agentRunLogs controls full text dumps under ~/.agent-quality-gate/agent-run-logs/.
 #   It defaults to true. Set false to retain only compact verify run stats JSONL.
 #   Defaults: lintGroups [boundaries, contracts, lint, ui, e2e], priority [module-placement,
-#   config, database, database-sqlite, playwright].
+#   config, database, playwright].
 # verify:
 #   agentRunLogs: false
 #   lintGroups:
@@ -74,7 +74,6 @@
 #     - module-placement
 #     - config
 #     - database
-#     - database-sqlite
 #     - playwright
 #
 # presets.config.environmentPath relocates the managed environment helper

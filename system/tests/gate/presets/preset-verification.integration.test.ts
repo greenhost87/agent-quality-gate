@@ -93,10 +93,7 @@ describe('preset verification', () => {
     await expectRejectedMessage(resolvePresetContract(['packages']), 'unknown preset');
     await expectRejectedMessage(resolvePresetContract(['module-placement']), 'unknown preset');
     await expectRejectedMessage(resolvePresetContract(['test-colocation']), 'unknown preset');
-    await expectRejectedMessage(
-      resolvePresetContract(['database', 'database-sqlite']),
-      'mutually exclusive database drivers',
-    );
+    await expectRejectedMessage(resolvePresetContract(['database-sqlite']), 'unknown preset');
   });
 
   it('drops the shipped baseline without removing other presets or their dependencies', async () => {
