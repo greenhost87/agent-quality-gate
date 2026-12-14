@@ -89,7 +89,7 @@ bun self-aqg
 Install a specific release from a source checkout:
 
 ```bash
-bun ./system/install/cli.ts --version 3.0.2
+bun ./system/install/cli.ts --version 3.0.4
 ```
 
 Optional preset repositories can use the [shared verification API](docs/verification.md#optional-preset-repositories).
