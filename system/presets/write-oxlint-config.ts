@@ -350,6 +350,7 @@ export type OxlintRuleSetting =
   | readonly [OxlintRuleSeverity, object]
   | {
       severity: OxlintRuleSeverity;
+      drivers?: string[];
       options?: object;
       /** Verify phase this rule's findings surface in; defaults to the lint phase. */
       phase?: OxlintRulePhase;

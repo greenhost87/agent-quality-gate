@@ -44,10 +44,10 @@ type CompositionCase = { presets: string[]; database?: { engine: string; driver?
 
 function compositionCases(): CompositionCase[] {
   return [
-    { presets: SHIPPED_PRESET_NAMES.filter((name) => name !== 'database-sqlite') },
-    { presets: SHIPPED_PRESET_NAMES.filter((name) => name !== 'database') },
+    { presets: [...SHIPPED_PRESET_NAMES] },
+    { presets: [...SHIPPED_PRESET_NAMES], database: { engine: 'sqlite' } },
     { presets: ['config', 'database'] },
-    { presets: ['config', 'database-sqlite'] },
+    { presets: ['config', 'database'], database: { engine: 'sqlite', driver: 'bun-sqlite' } },
     { presets: ['database'], database: { engine: 'sqlite' } },
     { presets: ['database'], database: { engine: 'postgres', driver: 'pg' } },
     { presets: ['database'], database: { engine: 'postgres', driver: 'postgres.js' } },
@@ -57,9 +57,7 @@ function compositionCases(): CompositionCase[] {
 const fixtureRoot = join(import.meta.dir, '../.quality-fixtures/preset-composition');
 
 async function installSharedDependencies(root: string): Promise<void> {
-  const contract = await resolvePresetContract(
-    SHIPPED_PRESET_NAMES.filter((name) => name !== 'database-sqlite'),
-  );
+  const contract = await resolvePresetContract(SHIPPED_PRESET_NAMES);
   // Keep the installed fixture on the minimum versions required by the presets.
   expect(await bunFile(join(fixtureRoot, 'package.json')).json()).toMatchObject({
     ...dependencySections(contract.dependencies),
@@ -112,13 +110,10 @@ async function createProject(
           skipLibCheck: true,
           strict: true,
           target: 'ES2022',
-          ...(contract.dependencies.length > 0 || contract.names.includes('database-sqlite')
+          ...(contract.dependencies.length > 0
             ? {
                 typeRoots: [join(root, 'node_modules', '@types'), join(root, 'node_modules')],
-                types:
-                  contract.names.includes('database') || contract.names.includes('database-sqlite')
-                    ? ['node', 'bun-types']
-                    : ['node'],
+                types: contract.names.includes('database') ? ['node', 'bun-types'] : ['node'],
               }
             : {}),
         },

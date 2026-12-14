@@ -1,6 +1,6 @@
 # Preset: `database`
 
-Select the database engine and driver under `presets.database`. For [SQLite](../database-sqlite/README.md), use `database: { engine: sqlite }`. SQLite defaults to `bun-sqlite` and uses in-memory test databases.
+Select the database engine and driver under `presets.database`. For [SQLite](./sqlite/README.md), use `database: { engine: sqlite }`. SQLite defaults to `bun-sqlite` and uses in-memory test databases.
 
 The rest of this guide covers PostgreSQL. The default `database: {}` selects `postgres` and `bun-sql`. All PostgreSQL drivers use Bun for the migration CLI and test runner.
 
@@ -109,7 +109,7 @@ bun .aqg/database/scripts/sync-database-managed.ts
 bun .aqg/database/scripts/sync-database-managed.ts /path/to/project
 ```
 
-It copies the default managed `config` + `database` destinations (`system/config/environment.ts`, `system/database/*`, `tests/setup/*`) from `.aqg`, overwriting those destinations in place. This helper uses fixed paths; if `config.environmentPath` is relocated, copy the refreshed environment example to that configured path separately and configure the canonical environment import alias. Rerun `verify` afterwards.
+Each verification writes the current `config` and `database` destinations to `.aqg/database/managed-files.json`. The helper overwrites only those destinations, including a relocated `config.environmentPath`. Run `verify` after changing the configuration and again after syncing.
 
 ## Enable
 

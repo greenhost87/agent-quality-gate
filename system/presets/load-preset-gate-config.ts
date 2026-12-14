@@ -75,12 +75,7 @@ export async function collectPresetDiagnosticHints(
 
 export function toPresetConfigBag(presetConfig: Readonly<Record<string, object>>): PresetConfigBag {
   const parsed = v.safeParse(PresetConfigBagSchema, presetConfig);
-  if (!parsed.success) return {};
-  const bag = parsed.output;
-  if (bag.database?.engine === 'sqlite' && !bag['database-sqlite']) {
-    bag['database-sqlite'] = bag.database;
-  }
-  return bag;
+  return parsed.success ? parsed.output : {};
 }
 
 export async function loadParsedPresetConfig(

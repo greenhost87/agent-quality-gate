@@ -1,4 +1,4 @@
-import { DatabaseConfigError, databaseSelection } from './database/database-selection.js';
+import { selectDatabaseManifest } from './database/database-selection.js';
 import * as v from 'valibot';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -9,7 +9,6 @@ import { standalonePackageRoot } from '../distribution/standalone-runtime.js';
 import { homeInstalledPresetRoot } from '../config/agent-quality-gate-home.js';
 import { isPresetName } from '../config/project-policy/project-policy.js';
 import type {
-  ActivatedPreset,
   PresetManifest,
   PresetOxlintOverride,
   PresetProjectDependency,
@@ -34,7 +33,6 @@ const defaultPresetNames = [
   'bun-parse',
   'config',
   'database',
-  'database-sqlite',
   'jest',
   'layout',
   'n8n-lints',
@@ -161,15 +159,6 @@ async function activatePresets(
   return [...activated.values()];
 }
 
-function assertCompatibleDatabaseDrivers(activated: readonly ActivatedPreset[]): void {
-  const activatedNames = new Set(activated.map((preset) => preset.name));
-  if (activatedNames.has('database') && activatedNames.has('database-sqlite')) {
-    throw new DatabaseConfigError(
-      'presets "database" and "database-sqlite" are mutually exclusive database drivers',
-    );
-  }
-}
-
 function mergeFallowContributions(
   target: { rules: Record<string, string>; checkKeys: string[] },
   manifest: PresetManifest,
@@ -259,24 +248,10 @@ export async function resolvePresetContract(
   ]);
   const requested = await Promise.all([...names].map(resolvePresetReference));
   const activated = await activatePresets(requested, baselinePreset);
-  assertCompatibleDatabaseDrivers(activated);
-  const selected = await Promise.all(
-    activated.map(async (preset) => {
-      if (preset.name !== 'database' && preset.name !== 'database-sqlite') return preset;
-      const selection = databaseSelection(preset.name, presetConfig);
-      if (selection.preset !== preset.name) return resolvePresetReference(selection.preset);
-      const matches = (entry: { drivers?: string[] }) =>
-        entry.drivers === undefined || entry.drivers.includes(selection.driver);
-      const { manifest } = preset;
-      return {
-        ...preset,
-        manifest: {
-          ...manifest,
-          files: manifest.files.filter(matches),
-          dependencies: manifest.dependencies.filter(matches),
-        },
-      };
-    }),
+  const selected = activated.map((preset) =>
+    preset.name === 'database'
+      ? { ...preset, manifest: selectDatabaseManifest(preset.manifest, presetConfig.database) }
+      : preset,
   );
   return collectPresetContributions(selected);
 }

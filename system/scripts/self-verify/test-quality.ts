@@ -42,10 +42,16 @@ async function runTestOxlint(paths: string[]) {
   }));
 }
 
+export function presetTestPaths(name: string, scope: 'lint' | 'profile'): string[] {
+  if (name !== 'database') return ['tests'];
+  // Profiling runs the unit suite, excluding the PostgreSQL Testcontainers entry points.
+  return [scope === 'profile' ? 'tests/system' : 'tests', 'sqlite/tests'];
+}
+
 export async function lintTests() {
-  const sources = SHIPPED_PRESET_NAMES.map((name) => join('presets', name, 'tests')).filter(
-    (path) => existsSync(path),
-  );
+  const sources = SHIPPED_PRESET_NAMES.flatMap((name) =>
+    presetTestPaths(name, 'lint').map((path) => join('presets', name, path)),
+  ).filter((path) => existsSync(path));
   const paths = [
     ...new Set([
       ...ROOT_TEST_PATHS.map((path) => path.replace(/^\.\//u, '')),

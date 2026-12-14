@@ -4,7 +4,8 @@
   "files": [
     {
       "destination": "system/database/connection.ts",
-      "source": "payload/system/database/connection.ts"
+      "source": "payload/system/database/connection.ts",
+      "drivers": ["bun-sql", "pg", "postgres.js"]
     },
     {
       "destination": "system/database/driver.ts",
@@ -23,19 +24,23 @@
     },
     {
       "destination": "system/database/migrate.ts",
-      "source": "payload/system/database/migrate.ts"
+      "source": "payload/system/database/migrate.ts",
+      "drivers": ["bun-sql", "pg", "postgres.js"]
     },
     {
       "destination": "tests/setup/testDatabase.ts",
-      "source": "payload/tests/setup/testDatabase.ts"
+      "source": "payload/tests/setup/testDatabase.ts",
+      "drivers": ["bun-sql", "pg", "postgres.js"]
     },
     {
       "destination": "tests/setup/testDatabase.bootstrap.ts",
-      "source": "payload/tests/setup/testDatabase.bootstrap.ts"
+      "source": "payload/tests/setup/testDatabase.bootstrap.ts",
+      "drivers": ["bun-sql", "pg", "postgres.js"]
     },
     {
       "destination": "tests/setup/fixtures/terminate-database-connections.sql",
-      "source": "payload/tests/setup/fixtures/terminate-database-connections.sql"
+      "source": "payload/tests/setup/fixtures/terminate-database-connections.sql",
+      "drivers": ["bun-sql", "pg", "postgres.js"]
     },
     {
       "destination": "scripts/sync-database-managed.ts",
@@ -59,18 +64,41 @@
       "source": "payload/postgres/database-examples.md",
       "exampleOnly": true,
       "drivers": ["postgres.js"]
+    },
+    {
+      "destination": "system/database/connection.ts",
+      "source": "sqlite/payload/system/database/connection.ts",
+      "drivers": ["bun-sqlite"]
+    },
+    {
+      "destination": "system/database/migrate.ts",
+      "source": "sqlite/payload/system/database/migrate.ts",
+      "drivers": ["bun-sqlite"]
+    },
+    {
+      "destination": "tests/setup/testDatabase.ts",
+      "source": "sqlite/payload/tests/setup/testDatabase.ts",
+      "drivers": ["bun-sqlite"]
+    },
+    {
+      "destination": "database-examples.md",
+      "source": "sqlite/payload/database-examples.md",
+      "exampleOnly": true,
+      "drivers": ["bun-sqlite"]
     }
   ],
   "dependencies": [
     {
       "name": "@testcontainers/postgresql",
       "version": "12.0.4",
-      "section": "devDependencies"
+      "section": "devDependencies",
+      "drivers": ["bun-sql", "pg", "postgres.js"]
     },
     {
       "name": "testcontainers",
       "version": "12.0.4",
-      "section": "devDependencies"
+      "section": "devDependencies",
+      "drivers": ["bun-sql", "pg", "postgres.js"]
     },
     {
       "name": "pg",
@@ -102,11 +130,23 @@
     "rules": {
       "database/dao-boundaries": {
         "severity": "error",
-        "phase": "boundaries"
+        "phase": "boundaries",
+        "drivers": ["bun-sql", "pg", "postgres.js"]
       },
       "database/test-database-boundaries": {
         "severity": "error",
-        "phase": "boundaries"
+        "phase": "boundaries",
+        "drivers": ["bun-sql", "pg", "postgres.js"]
+      },
+      "database/sqlite-boundaries": {
+        "severity": "error",
+        "phase": "boundaries",
+        "drivers": ["bun-sqlite"]
+      },
+      "database/sqlite-test-boundaries": {
+        "severity": "error",
+        "phase": "boundaries",
+        "drivers": ["bun-sqlite"]
       }
     }
   }

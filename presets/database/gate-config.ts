@@ -7,6 +7,8 @@ import {
   type Diagnostic,
 } from 'agent-quality-gate/shared/preset';
 
+import * as sqlite from './sqlite/sqlite-paths.ts';
+
 export function hintsForDiagnostics(diagnostics: readonly Diagnostic[]): CheckHint[] {
   return diagnostics.some(
     (diagnostic) =>
@@ -23,18 +25,29 @@ export function hintsForDiagnostics(diagnostics: readonly Diagnostic[]): CheckHi
     : [];
 }
 
-const DatabaseConfigSchema = v.object({
+const PostgresConfigSchema = v.object({
   driver: v.optional(v.picklist(['bun-sql', 'pg', 'postgres.js'])),
   infrastructureImports: v.optional(v.array(v.pipe(v.string(), v.minLength(1))), []),
 });
 
-type DatabaseGateConfig = v.InferOutput<typeof DatabaseConfigSchema>;
+type DatabaseGateConfig =
+  | v.InferOutput<typeof PostgresConfigSchema>
+  | ({ engine: 'sqlite' } & sqlite.SqlitePaths);
+
+function isSqlite(config: object): boolean {
+  return 'engine' in config && config.engine === 'sqlite';
+}
+
+export function resolveManagedFileDestination(destination: string, config: object): string {
+  return isSqlite(config) ? sqlite.resolveManagedFileDestination(destination, config) : destination;
+}
 
 export function parsePresetConfig(raw: object | undefined): DatabaseGateConfig | undefined {
   if (raw === undefined) {
     return undefined;
   }
-  const parsed = v.safeParse(DatabaseConfigSchema, raw);
+  if (isSqlite(raw)) return { engine: 'sqlite', ...sqlite.parseSqlitePaths(raw) };
+  const parsed = v.safeParse(PostgresConfigSchema, raw);
   return parsed.success ? parsed.output : undefined;
 }
 
@@ -43,7 +56,14 @@ export function applyConfiguredRules(
   config: object,
 ): void {
   const parsed = parsePresetConfig(config);
-  if (parsed !== undefined) {
+  if (parsed === undefined) return;
+  if ('engine' in parsed) {
+    const { databaseDirectory, testDatabasePath } = parsed;
+    if (databaseDirectory === undefined && testDatabasePath === undefined) return;
+    const paths = { databaseDirectory, testDatabasePath };
+    applyConfiguredRule(rules, 'database/sqlite-boundaries', paths);
+    applyConfiguredRule(rules, 'database/sqlite-test-boundaries', paths);
+  } else {
     if (parsed.driver !== undefined) {
       applyConfiguredRule(rules, 'database/dao-boundaries', { driver: parsed.driver });
     }

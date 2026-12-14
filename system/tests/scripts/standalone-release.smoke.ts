@@ -369,6 +369,8 @@ try {
   const files = await readdir(runtime, { recursive: true });
   const docs = files.filter((path) => /^docs$|(^|\/)readme\.md$/iu.test(path));
   assert.deepEqual(docs, []);
+  assert.ok(files.includes('dist/presets/database/sqlite/payload/system/database/connection.ts'));
+  assert.ok(files.includes('dist/presets/database/payload/scripts/sync-database-managed.ts'));
   for (const pkg of [...ANALYZERS, 'typescript', 'oxlint-tsgolint']) {
     assert.ok(!files.includes(`node_modules/${pkg}/package.json`), pkg);
   }

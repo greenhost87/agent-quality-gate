@@ -1,6 +1,11 @@
 import { join } from 'node:path';
 
-import type { LintOverride } from '#system/config/project-policy/project-policy.js';
+import * as v from 'valibot';
+import { readJsonFile } from '#system/process/files/files.ts';
+import {
+  LintOverridesSchema,
+  type LintOverride,
+} from '#system/config/project-policy/project-policy.js';
 import { executeVerify } from '#system/gate/run/execute-verify.js';
 import type { ToolRunner, VerifyRequest } from '#system/gate/run/execute-verify.js';
 import { parsePresetManifest } from '#system/presets/parse-preset-manifest.js';
@@ -24,16 +29,6 @@ export const LOCAL_PRESET_PACKAGE_VERIFY_PRESETS = [
   'layout',
   'playwright',
 ] as const;
-
-function packageVerifyPresets(presetName: string): string[] {
-  if (presetName === 'database-sqlite') {
-    return [
-      ...LOCAL_PRESET_PACKAGE_VERIFY_PRESETS.filter((name) => name !== 'database'),
-      'database-sqlite',
-    ];
-  }
-  return [...LOCAL_PRESET_PACKAGE_VERIFY_PRESETS];
-}
 
 const PRESET_PACKAGE_ENTRIES = [
   'check.ts',
@@ -91,9 +86,18 @@ export async function localPresetPackageVerifyRequest(
       ),
     });
   }
+  const entries: string[] = [...PRESET_PACKAGE_ENTRIES];
+  if (presetName === 'database') {
+    entries.push('sqlite/payload/**/*.ts', 'sqlite/examples/**/*.ts');
+    const config = await readJsonFile(
+      join(packageRoot, 'oxlint.json'),
+      v.object({ overrides: LintOverridesSchema }),
+    );
+    overrides.push(...config.overrides);
+  }
   return {
     projectRoot: packageRoot,
-    entries: [...PRESET_PACKAGE_ENTRIES],
+    entries,
     lintOverrides: [
       ...overrides,
       {
@@ -111,7 +115,7 @@ export async function localPresetPackageVerifyRequest(
     ],
     ignorePatterns: [...PRESET_PACKAGE_IGNORE_PATTERNS],
     fallowIgnoreDependencies: [...PRESET_PACKAGE_FALLOW_IGNORE_DEPENDENCIES],
-    presets: packageVerifyPresets(presetName),
+    presets: [...LOCAL_PRESET_PACKAGE_VERIFY_PRESETS],
     skipPresetProjectChecks: true,
     presetConfig: {
       baseline: { maxInlineParameterObjectMembers: 3 },

@@ -18,5 +18,46 @@
     "aqg/no-oxlint-disable-directives": "error",
     "database/dao-boundaries": "error",
     "database/test-database-boundaries": "error"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["sqlite/**/*.ts"],
+      "rules": {
+        "database/dao-boundaries": "off",
+        "database/test-database-boundaries": "off",
+        "database/sqlite-boundaries": "error",
+        "database/sqlite-test-boundaries": "error"
+      }
+    },
+    {
+      "files": ["sqlite/payload/**/*.ts"],
+      "rules": {
+        "database/sqlite-boundaries": [
+          "error",
+          {
+            "databaseDirectory": "sqlite/payload/system/database",
+            "testDatabasePath": "sqlite/payload/tests/setup/testDatabase.ts"
+          }
+        ],
+        "database/sqlite-test-boundaries": [
+          "error",
+          {
+            "databaseDirectory": "sqlite/payload/system/database",
+            "testDatabasePath": "sqlite/payload/tests/setup/testDatabase.ts"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["sqlite/examples/**/*.ts"],
+      "rules": {
+        "database/sqlite-boundaries": [
+          "error",
+          {
+            "databaseDirectory": "sqlite/examples/system/database"
+          }
+        ]
+      }
+    }
+  ]
 }

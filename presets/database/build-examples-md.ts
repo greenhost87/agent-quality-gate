@@ -74,11 +74,14 @@ ${stripFileBanner(source).trimEnd()}
 `;
 }
 
+async function renderSections(sections: readonly ExampleSection[]): Promise<string[]> {
+  return Promise.all(
+    sections.map(async (section) => renderSection(section, await file(section.sourcePath).text())),
+  );
+}
+
 export async function renderDatabaseExamplesMarkdown(): Promise<string> {
-  const renderedSections: string[] = [];
-  for (const section of sections) {
-    renderedSections.push(renderSection(section, await file(section.sourcePath).text()));
-  }
+  const renderedSections = await renderSections(sections);
 
   return `# Database preset examples
 
@@ -101,11 +104,57 @@ After verify in a target project, read this file at \`.aqg/database/database-exa
 ${renderedSections.join('\n')}`;
 }
 
+const sqliteSections: readonly ExampleSection[] = [
+  {
+    heading: 'DAO module',
+    targetPath: 'system/database/<domain>/<name>.dao.ts',
+    sourcePath: join(presetRoot, 'sqlite/examples', 'system/database/orders/orders.dao.ts'),
+    notes: [
+      'Inject `Database` explicitly; import `bun:sqlite` as type-only outside managed infrastructure.',
+      '`Database#query` caches prepared statements. Named parameters are checked because the managed connection uses `strict: true`.',
+      'Use `Database#transaction` for atomic multi-statement operations.',
+    ],
+  },
+  {
+    heading: 'Database integration test',
+    targetPath: 'tests/<area>.database.integration.test.ts',
+    sourcePath: join(presetRoot, 'sqlite/examples', 'tests/orders.database.integration.test.ts'),
+    notes: [
+      'Call `useIsolatedTestDatabase` at module scope and obtain the current database only inside tests.',
+      'Each test receives a fresh in-memory clone of the migrated template through `serialize` / `deserialize`.',
+      'Do not use `test.concurrent`, `describe.concurrent`, or `bun test --concurrent` with the process-global production connection.',
+    ],
+  },
+];
+
+export async function renderDatabaseSqliteExamplesMarkdown(): Promise<string> {
+  const rendered = await renderSections(sqliteSections);
+  return `# SQLite examples for the database preset
+
+Agent-facing examples for the \`database\` preset. Managed runtime files are installed under \`.aqg/database/\`. Use the deterministic sync helper instead of inventing copy paths.
+
+## Bun references
+
+- [SQLite runtime documentation](https://bun.com/docs/runtime/sqlite)
+- [Bun test lifecycle hooks](https://bun.com/docs/test/lifecycle)
+
+The managed test hook creates one migrated \`:memory:\` template, snapshots it with \`database.serialize()\`, and creates a fresh database before every test with \`Database.deserialize()\`. The official Bun SQLite API documents \`strict\`, prepared statements, transactions, serialization, and explicit close behavior.
+
+${rendered.join('\n')}`;
+}
+
+async function writeExamples(path: string, markdown: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, markdown, 'utf8');
+  console.log('wrote %s', path);
+}
+
 if (import.meta.main) {
-  const markdown = await renderDatabaseExamplesMarkdown();
-  await mkdir(dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, markdown, 'utf8');
-  console.log('wrote %s', outputPath);
+  await writeExamples(outputPath, await renderDatabaseExamplesMarkdown());
+  await writeExamples(
+    join(presetRoot, 'sqlite/payload/database-examples.md'),
+    await renderDatabaseSqliteExamplesMarkdown(),
+  );
 }
 
 export type ExampleSection = {

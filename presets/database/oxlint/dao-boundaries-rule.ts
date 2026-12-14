@@ -23,6 +23,7 @@ import {
   daoImplementationPattern,
   findImportedSpecifier,
   importSource,
+  importsPrivateDriver,
   isModuleScopeSqlUse,
   isUnsafeSqlMember,
   managedMigratePath,
@@ -34,7 +35,6 @@ import {
   projectPath,
   reportConnectionImport,
   reportDaoImport,
-  reportDatabaseDriverImport,
   reportInvalidImportSpecifier,
   reportSqlDdl,
   sqlResultUsesCountMetadata,
@@ -44,6 +44,7 @@ import {
 import { isAstNode } from 'agent-quality-gate/shared/oxlint';
 
 const driverOptions = v.object({ driver: v.string() });
+const driverPackages = ['pg', 'postgres'];
 
 function buildDaoScanFlags(context: Context): DaoScanFlags {
   const filename = normalizedFilename(context);
@@ -155,6 +156,16 @@ export const daoBoundaries = defineRule({
       return isAstNode(parent) ? parent : null;
     }
 
+    function checkDriverImport(node: ESTree.ImportDeclaration, source: string | null): void {
+      if (!source || flags.isTestDatabaseSetup) return;
+      if (!flags.isDatabaseFile && driverPackages.includes(source)) {
+        context.report({ node: node.source, messageId: 'database' });
+      }
+      if (importsPrivateDriver(context, source)) {
+        context.report({ node: node.source, messageId: 'privateDriver' });
+      }
+    }
+
     function inspectImportDeclaration(node: ESTree.ImportDeclaration): void {
       const source = importSource(node);
       const databaseAccessSpecifier = findImportedSpecifier(node, 'sql');
@@ -162,7 +173,7 @@ export const daoBoundaries = defineRule({
       const databaseAccessIsInvalid =
         Boolean(databaseAccessSpecifier) && !flags.isProductionDaoImplementation;
 
-      reportDatabaseDriverImport(context, node, source, flags);
+      checkDriverImport(node, source);
       reportInvalidImportSpecifier(
         context,
         databaseAccessSpecifier,
@@ -219,7 +230,8 @@ export const daoBoundaries = defineRule({
         if (
           !broadScan &&
           !mayUseDao &&
-          !/pg|postgres|database\/(?:connection|driver)|sql|getDatabase/u.test(source)
+          !/database\/connection|driver|sql|getDatabase/u.test(source) &&
+          !driverPackages.some((name) => source.includes(name))
         ) {
           return false;
         }

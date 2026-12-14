@@ -197,6 +197,30 @@ async function checkOneFile(
   };
 }
 
+async function refreshDatabaseSyncPlan(
+  projectRoot: string,
+  files: readonly ResolvedManagedFile[],
+): Promise<void> {
+  const hasSyncScript = files.some(
+    (file) =>
+      file.presetName === 'database' &&
+      file.destination === 'scripts/sync-database-managed.ts' &&
+      file.exampleOnly,
+  );
+  if (!hasSyncScript) return;
+
+  const entries = files
+    .filter(
+      (file) =>
+        !file.exampleOnly && (file.presetName === 'config' || file.presetName === 'database'),
+    )
+    .map(({ presetName, destination }) => ({ preset: presetName, destination }));
+  const path = resolve(projectRoot, '.aqg/database/managed-files.json');
+  const bytes = Buffer.from(JSON.stringify(entries, null, 2) + '\n');
+  if (existsSync(path) && bytes.equals(readBytesFileSync(path))) return;
+  await writeAtomically(path, bytes);
+}
+
 /** Check managed destinations against verified preset content. Never writes destinations; refreshes examples under `.aqg/<preset>/`. */
 export async function verifyManagedPresetFiles(
   projectRoot: string,
@@ -215,6 +239,7 @@ export async function verifyManagedPresetFiles(
     mismatches.push(result);
   }
 
+  await refreshDatabaseSyncPlan(projectRoot, files);
   return { ok: true, mismatches };
 }
 

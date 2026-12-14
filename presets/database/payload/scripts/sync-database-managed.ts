@@ -1,121 +1,70 @@
 /**
- * Sync managed database/config files from `.aqg` examples to their destinations.
- *
- * Deterministic helper for the agent — do not invent copy paths manually.
- * Overwrites existing destinations in place.
- *
- * After `verify` refreshes `.aqg/<preset>/<destination>` examples, run:
- *   bun .aqg/database/scripts/sync-database-managed.ts [project-root]
- *
- * The script copies the default managed `config` + `database` destinations
- * using the project root (argv[2] or `process.cwd()`). A relocated environment
- * helper must be copied separately from its configured `.aqg/config` example.
+ * Run after verify with bun .aqg/database/scripts/sync-database-managed.ts [project-root].
+ * Only the files selected by the latest verification belong to this sync.
  */
-import { access, copyFile, mkdir } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { lstatSync } from 'node:fs';
+import { copyFile, mkdir, readFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import * as v from 'valibot';
 
-// Keep in sync with `presets/database/manifest.json` + transitive `config`.
-// Managed files are those with `exampleOnly !== true`.
-// Guarded by `presets/database/tests/sync-database-managed.test.ts`.
-const MANAGED_FILES: readonly ManagedEntry[] = [
-  { preset: 'config', destination: 'system/config/environment.ts' },
-  { preset: 'database', destination: 'system/database/driver.ts' },
-  { preset: 'database', destination: 'system/database/connection.ts' },
-  { preset: 'database', destination: 'system/database/migrate.ts' },
-  { preset: 'database', destination: 'tests/setup/testDatabase.ts' },
-  { preset: 'database', destination: 'tests/setup/testDatabase.bootstrap.ts' },
-  {
-    preset: 'database',
-    destination: 'tests/setup/fixtures/terminate-database-connections.sql',
-  },
-] as const;
+const SyncPlan = v.pipe(
+  v.string(),
+  v.parseJson(),
+  v.array(
+    v.object({
+      preset: v.picklist(['config', 'database']),
+      destination: v.pipe(
+        v.string(),
+        v.check(
+          (path) =>
+            !isAbsolute(path) &&
+            !path.includes('\\') &&
+            !path.includes('\0') &&
+            path.split('/').every((part) => part !== '' && part !== '.' && part !== '..'),
+        ),
+      ),
+    }),
+  ),
+  v.minLength(1),
+);
 
-async function fileExists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function syncOne(projectRoot: string, entry: ManagedEntry): Promise<'copied' | 'missing'> {
-  const examplePath = join(projectRoot, '.aqg', entry.preset, entry.destination);
-  const destinationPath = join(projectRoot, entry.destination);
-
-  if (!(await fileExists(examplePath))) {
-    console.warn(
-      '[database sync] missing example .aqg/%s/%s — run verify first',
-      entry.preset,
-      entry.destination,
-    );
-    return 'missing';
-  }
-
-  try {
-    await mkdir(dirname(destinationPath), { recursive: true });
-  } catch (error) {
-    console.warn(
-      '[database sync] failed to create directory for %s: %s',
-      entry.destination,
-      error instanceof Error ? error.message : String(error),
-    );
-    return 'missing';
-  }
-
-  try {
-    await copyFile(examplePath, destinationPath);
-  } catch (error) {
-    console.warn(
-      '[database sync] failed to copy %s (from .aqg/%s/%s): %s',
-      entry.destination,
-      entry.preset,
-      entry.destination,
-      error instanceof Error ? error.message : String(error),
-    );
-    return 'missing';
-  }
-
-  console.log(
-    '[database sync] copied %s (from .aqg/%s/%s)',
-    entry.destination,
-    entry.preset,
-    entry.destination,
-  );
-  return 'copied';
-}
-
-async function main(): Promise<void> {
-  const projectRoot = resolve(process.argv[2] ?? process.cwd());
-  let copied = 0;
-  let missing = 0;
-
-  for (const entry of MANAGED_FILES) {
-    const result = await syncOne(projectRoot, entry);
-    if (result === 'copied') {
-      copied += 1;
-    } else {
-      missing += 1;
+function checkPath(root: string, path: string, required: boolean): void {
+  for (let cursor = path; cursor !== root; cursor = dirname(cursor)) {
+    const stats = lstatSync(cursor, { throwIfNoEntry: false });
+    if (!stats && !required) continue;
+    if (cursor === path ? !stats?.isFile() : !stats?.isDirectory()) {
+      throw new Error(`Missing or unsafe path ${cursor}`);
     }
   }
+}
 
-  if (missing > 0) {
-    console.warn(
-      '[database sync] done: %s copied, %s missing (run verify to refresh .aqg)',
-      String(copied),
-      String(missing),
-    );
-    process.exitCode = 1;
-  } else {
-    console.log('[database sync] done: %s files synced', String(copied));
+async function sync(projectRoot: string): Promise<void> {
+  const planPath = join(projectRoot, '.aqg/database/managed-files.json');
+  checkPath(projectRoot, planPath, true);
+  const files = v.parse(SyncPlan, await readFile(planPath, 'utf8'));
+  const copies = files.map(({ preset, destination }) => {
+    const source = join(projectRoot, '.aqg', preset, destination);
+    const target = join(projectRoot, destination);
+    checkPath(projectRoot, source, true);
+    checkPath(projectRoot, target, false);
+    return { source, target, destination };
+  });
+
+  for (const { source, target, destination } of copies) {
+    await mkdir(dirname(target), { recursive: true });
+    await copyFile(source, target);
+    console.log('[database sync] copied %s', destination);
   }
 }
 
 if (import.meta.main) {
-  await main();
+  try {
+    await sync(resolve(process.argv[2] ?? process.cwd()));
+  } catch (error) {
+    console.error(
+      '[database sync] %s. Run verify to refresh .aqg',
+      error instanceof Error ? error.message : String(error),
+    );
+    process.exitCode = 1;
+  }
 }
-
-export type ManagedEntry = {
-  preset: 'config' | 'database';
-  destination: string;
-};

@@ -1,4 +1,4 @@
-import { databaseSelection } from '#system/presets/database/database-selection.js';
+import { databaseDriver } from '#system/presets/database/database-selection.js';
 import * as v from 'valibot';
 
 import type { GlobalProject } from '#system/config/global-config/global-config.js';
@@ -133,9 +133,8 @@ function parsingRules(project: GlobalProject): string[] {
 }
 
 function databaseRules(project: GlobalProject): string[] {
-  if (!presetActive(project, 'database') && !presetActive(project, 'database-sqlite')) return [];
-  const name = presetActive(project, 'database-sqlite') ? 'database-sqlite' : 'database';
-  const { driver } = databaseSelection(name, project.presetConfig);
+  if (!presetActive(project, 'database')) return [];
+  const driver = databaseDriver(project.presetConfig.database);
   if (driver === 'bun-sqlite') {
     return [
       '- Keep SQLite access behind the managed database connection and domain DAO boundaries.',
