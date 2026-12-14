@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../.aqg/cache/tsc/pg.tsbuildinfo",
+    "paths": {
+      "@/system/config/*": ["../../../config/payload/system/config/*"],
+      "@/system/database/driver": ["../../payload/pg/driver.ts"],
+      "@/system/database/runtime/runtime.dao": ["./pg.dao.ts"],
+      "@/*": ["../../payload/*"]
+    }
+  },
+  "include": ["runtime.test.ts"]
+}

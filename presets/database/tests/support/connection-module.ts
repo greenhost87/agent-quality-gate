@@ -19,7 +19,6 @@ function isConnectionModule(value: object): value is ConnectionModule {
   );
 }
 
-// Resolve both the shipped module and isolated copies with their own module identities.
 export function loadConnection(path: string): ConnectionModule {
   const loaded: unknown = createRequire(import.meta.url)(path);
   if (!v.is(v.looseObject({}), loaded) || !isConnectionModule(loaded))

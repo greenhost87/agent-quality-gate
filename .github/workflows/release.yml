@@ -88,9 +88,6 @@ jobs:
         with:
           bun-version: 1.4.5
 
-      - name: Install repository dependencies for driver tests
-        run: bun install --frozen-lockfile
-
       - name: Install database preset
         run: bun install --frozen-lockfile
         working-directory: presets/database

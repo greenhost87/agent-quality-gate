@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../.aqg/cache/tsc/postgres.tsbuildinfo",
+    "paths": {
+      "@/system/config/*": ["../../../config/payload/system/config/*"],
+      "@/system/database/driver": ["../../payload/postgres/driver.ts"],
+      "@/system/database/runtime/runtime.dao": ["./postgres.js.dao.ts"],
+      "@/*": ["../../payload/*"]
+    }
+  },
+  "include": ["runtime.test.ts"]
+}
